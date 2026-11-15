@@ -14,7 +14,7 @@ Trellis splits into three repos, each with its own git flow:
 | `trellis-knowledge` | everything the agent knows | commit straight to main, no PRs |
 | `trellis-cron` | scheduled jobs: job files, runner, a `ping` helper, systemd timers | branch → PR → lane |
 
-**Identity.** `AGENTS.md` is the agent's source of truth: who it serves, its invariants, how it behaves. `CLAUDE.md` just imports it (`@AGENTS.md`), so the same file works if you later add another harness. `skills/` holds procedures with no personal context baked in — they all say "the user," never a name. `agents/` holds subagent definitions (a `researcher` agent ships as an example). `hooks/` wires a `SessionStart` hook (pulls the knowledge repo, restores pre-compaction context if present) and a `PreCompact` hook (writes a recovery document before context is cleared).
+**Identity.** `AGENTS.md` is the agent's source of truth: who it serves, its invariants, how it behaves. `CLAUDE.md` just imports it (`@AGENTS.md`), so the same file works if you later add another harness. `skills/` holds procedures with no personal context baked in — they all say "the user," never a name. `agents/` holds subagent definitions (a `researcher` agent ships as an example). `hooks/` wires a `SessionStart` hook (fast-forwards the knowledge repo and a clean agent checkout so the session starts on current state) and a `PreToolUse` hook (`halt-guard.sh`, the kill switch for self-initiated work; see below).
 
 **Knowledge tiers.** The knowledge repo is split by how often it's touched, not by topic:
 - **Hot** — `memory/MEMORY.md`, an index, auto-loaded every session, capped small on purpose.
@@ -33,12 +33,15 @@ Trellis splits into three repos, each with its own git flow:
 
 Every repo the agent doesn't own gets a human merge; invariant 1 holds everywhere — nothing goes to an external repo until the user has previewed the full body.
 
+**Brakes on self-initiated work.** Anything the agent starts without being asked (a wake, a scheduled job, a follow-up) checks two things first. The halt file, `~/.local/state/trellis/HALT` (`scripts/halt "reason"`, `--off`, `--status`): while it exists, the `halt-guard.sh` hook denies the next tool call of any self-initiated turn, never one the user typed. The usage governor (`scripts/usage-governor`) reads a weekly-usage snapshot, written by `scripts/statusline.sh` in a terminal session or by `scripts/usage-snapshot` from sessions with no terminal, and throttles by row: only blocked-on-the-user or critical work when usage is high with days left, one bite-sized item when ahead of an even weekly pace, normal otherwise. The user's own requests are never throttled. `scripts/test-halt-governor.sh` exercises all of it against fake state. For long-running sessions that pace themselves, `scripts/partner-wait <project>` is a background heartbeat that exits, and so wakes the session, on a new inbox line, a change to a board line naming it, or after about 110 minutes of quiet.
+
 ## Repo layout (this repo)
 
     AGENTS.md       source of truth (CLAUDE.md just imports it)
     skills/         procedures, no job context
     agents/         subagent definitions
-    hooks/          session-start (pull knowledge, restore after compaction), pre-compact (write recovery file)
+    hooks/          session-start (pull knowledge, update a clean checkout), halt-guard (stop self-initiated work under HALT)
+    scripts/        halt, usage-governor, usage-snapshot, statusline.sh, partner-wait, reddit.py, test-halt-governor.sh
     .mcp.json       MCP servers you've wired up; a private server should read its own key from .env
     .claude/        Claude Code adapter: settings.json + symlinks to skills/ and agents/
     templates/      starter skeletons for trellis-knowledge and trellis-cron
@@ -60,13 +63,10 @@ The agent exists only when launched from this repo. Nothing is installed into gl
 | `setup` | Guided first-run setup: interview, prerequisites, knowledge/cron repo bootstrap, verification. |
 | `startup` | Orient at the start of a session or after compaction: sync knowledge, read project state, report what changed. |
 | `sync` | Bring the three repos in line with their remotes and report anything uncommitted, unpushed, or diverged. |
-| `recall` | Retrieve past work, decisions, or project context from the knowledge repo. |
 | `update-state` | Persist what a session learned and did into the knowledge repo, then commit and push. |
 | `init-project` | Create a new project/domain in the knowledge repo, or change an existing one's scope. |
 | `spec` | Produce a durable spec artifact before doing the work: an implementation issue, a design doc, or a research brief. |
 | `research` | Structured research: a quick inline lookup, a deep multi-agent dig, or a full staged sprint with persistent artifacts. |
-| `reddit` | Read a subreddit, search within it, or read a thread and its comments, through Reddit's public feeds. |
-| `pr` | The full issue → branch → implement → verify → PR → review loop, then merge or hand off for merge. |
 | `code-review` | Review a pull request for bugs, logic errors, and repo-convention compliance. |
 | `design-review` | Review a pull request for architectural fit, feasibility, and completeness. |
 | `skill-builder` | Build a new skill from an idea, or rework an existing one, through design, a quick test, and `/pr` + `/code-review`. |
@@ -74,6 +74,11 @@ The agent exists only when launched from this repo. Nothing is installed into gl
 | `self-improve` | Review how the agent has been performing and propose one concrete improvement to its own config as a PR. |
 | `dream` | Nightly consolidation: reconcile the last day into memory and project docs, audit older memory, prune stale rollups. |
 | `huddle` | Gather every running session's state, reconcile collisions, write one chores list, and hand each session its part back. Runs weekly as a read-only report. |
+| `design` | Write a design doc from an agreed outline, one per milestone, in a declared length class; polished and reviewed before the user decides. |
+| `polish` | Get any doc ready for the user: length class, structure, key terms, the risk and ask up front, and a cold-reader check. |
+| `dispatch` | Route a task to the session that owns its domain, and start that session if it isn't running. |
+| `iterate` | The persistent loop for a project agent: a background heartbeat, whatever is due from its charter, a line when something happened. |
+| `voice` | Draft and check text in the user's own voice, and learn from their corrections. |
 | `publish-trellis` | Export a generalized, secret-scanned snapshot of your private agent into a public template repo like this one, gated by an allowlist and a denylist scan, for your own review before you ever push it. |
 
 ## Templates for the other two repos
