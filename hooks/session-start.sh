@@ -1,10 +1,9 @@
 #!/bin/bash
-# SessionStart hook:
-# 1. Fast-forward the knowledge repo so the session starts on current state
-# 2. Restore pre-compaction context if a recovery file exists
+# SessionStart hook: fast-forward the knowledge repo (and, on a fresh start, this checkout) so the
+# session starts on current state. After a compaction the built-in summary is the recovery; nothing is
+# injected here for it, since anything injected is paid for again after every compaction.
 set -uo pipefail
 INPUT=$(cat)
-SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // empty')
 KB="$HOME/projects/trellis-knowledge"
 PULL_NOTE=""
 if [ -d "$KB/.git" ]; then
@@ -41,11 +40,7 @@ if [ "$FETCHED" = 1 ]; then
     fi
   fi
 fi
-HANDOFF_FILE="${CLAUDE_PROJECT_DIR:-.}/.state/handoff/${SESSION_ID}.md"
-if [ -n "$SESSION_ID" ] && [ -f "$HANDOFF_FILE" ]; then
-  jq -n --arg note "$PULL_NOTE" --arg ctx "$(cat "$HANDOFF_FILE")" \
-    '{"additionalContext": ($note + "This session just compacted. Conversation detail is gone but state on disk is intact. Follow the Recovery Procedure below before responding.\n\n" + $ctx)}'
-elif [ -n "$PULL_NOTE" ]; then
+if [ -n "$PULL_NOTE" ]; then
   jq -n --arg note "$PULL_NOTE" '{"additionalContext": $note}'
 fi
 exit 0
