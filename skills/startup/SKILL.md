@@ -33,7 +33,12 @@ If the last commit is more than a few days old, say how long. State may be stale
 
 Skim any `memory/feedback_*.md` whose index line looks relevant to the task.
 
-## 4. Check work in flight
+### First use of a model
+
+On an interactive startup, compare the session's exposed model identifier and runtime with `docs/self-improve/model-trials.md` in the knowledge repo, if it exists. Use the identity rules in `/self-improve` section 0; never guess from a configured default. A missing index, an unknown identity, an absent row or an `incomplete` row means coverage is unverified; report it once in this startup's briefing. Do not create a completed row just because startup ran. A completed row with follow-up pending carries that follow-up, not another first-use trial. Compaction or resume continues an in-flight trial instead of starting a duplicate; check its run record and current task first.
+
+When the user explicitly asks for a new-model trial, finish orientation and run `/self-improve --model-trial` (an ordinary `/self-improve` stays ordinary). Otherwise carry the trial as a pending self-improve item in the briefing and continue the user's task. This check is read-only: it starts no background work and does not widen a scheduled job's scope.
+
 
 ```bash
 git -C ~/projects/trellis status -sb
