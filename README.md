@@ -73,7 +73,7 @@ The agent exists only when launched from this repo. Nothing is installed into gl
 | `cron-builder` | Turn an existing skill or script into a scheduled job: cadence, latitude, the job file, and a proven systemd run. |
 | `self-improve` | Review how the agent has been performing and propose one concrete improvement to its own config as a PR. |
 | `dream` | Nightly consolidation: reconcile the last day into memory and project docs, audit older memory, prune stale rollups. |
-| `huddle` | Gather every running session's state, reconcile collisions, write one chores list, and hand each session its part back. Runs weekly as a read-only report. |
+| `huddle` | Gather every running session's state, reconcile collisions, write one chores list, and hand each session its part back. |
 | `design` | Write a design doc from an agreed outline, one per milestone, in a declared length class; polished and reviewed before the user decides. |
 | `polish` | Get any doc ready for the user: length class, structure, key terms, the risk and ask up front, and a cold-reader check. |
 | `dispatch` | Route a task to the session that owns its domain, and start that session if it isn't running. |
