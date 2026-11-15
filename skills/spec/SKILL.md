@@ -1,22 +1,25 @@
 ---
 name: spec
-description: "Produce a durable spec artifact before doing the work. Three modes: --impl (GitHub issue), --design (design doc, PR if it's a code repo), --research (research brief that hands off to /research). Use when planning, designing, or creating an issue."
-argument-hint: "[--impl|--design|--research] <description>"
-allowed-tools: Skill(design-review *), Skill(research *)
+description: "Produce a durable spec artifact before doing the work: the agent-facing side of planning. Three modes: --impl (a GitHub issue), --blueprint (the build blueprint an agent implements from, usually after a design is approved), --research (a research brief that hands off to /research). Use when planning implementation, writing a blueprint, or creating an issue. For a design doc that people read to decide, use /design."
+argument-hint: "[--impl|--blueprint|--research] <description>"
+allowed-tools: Read, Write, Edit, Glob, Grep, Skill(polish *), Skill(research *), Skill(design *), Bash(gh issue create * -R <owner>/*)
 ---
 
 ## Overview
 
 One entry point for "what kind of spec is this?" Every invocation produces a persistent artifact; the mode determines its type and where it lands.
 
+**Spec vs design.** A spec is a blueprint for the agents that build: dense, complete, and allowed to use jargon as long as each term is defined in it or in a project glossary. A design (`/design`) is written for people and agents both, to decide how and why. A spec never replaces a design for a decision the user makes. Anything this skill presents to the user for approval goes through `/polish` first: the `blueprint` profile for a blueprint, the `reader` profile for an issue or a research brief.
+
 ## Mode Selection
 
 | Signal | Mode | Output |
 |--------|------|--------|
 | `--impl` or "implement X", "fix X", "add feature X" | Implementation | GitHub issue |
-| `--design` or "design X", "architecture for X" | Design | Design doc (+ PR if code repo) |
+| `--blueprint` or "blueprint for X", "spec out the build of X" | Blueprint | Blueprint doc next to the code, shipped in the implementation PR |
+| "design X", "architecture for X" | — | Hand to `/design` |
 | `--research` or "research X", "investigate X" | Research | Research brief → feeds `/research` |
-| Ambiguous | — | Ask: "Architecture design or implementation planning?" |
+| Ambiguous | — | Ask: "A design to decide from (`/design`), a build blueprint (`--blueprint`), or an issue (`--impl`)?" |
 
 ---
 
@@ -26,8 +29,8 @@ Produce a GitHub issue that's a self-contained implementation spec — anyone (o
 
 1. **Explore context** — read relevant code, understand the problem
 2. **Draft issue** using the template below
-3. **Present to the user** for approval before publishing
-4. **Publish**: `gh issue create --title "..." --body "..." [-R owner/repo]` (add `-R` if not run from inside the repo clone)
+3. **Polish, then present** to the user for approval before publishing: write the draft to `~/scratch/spec/<topic>.md` and run `/polish <file>` on it
+4. **Publish**: `gh issue create --title "..." --body-file ~/scratch/spec/<topic>.md -R <owner>/<repo>`
 
 ### Issue Template
 
@@ -63,31 +66,20 @@ TASK-1 (satisfies REQ-1): Implement form validation in FormValidator component.
 
 ---
 
-## Mode: Design Spec (`--design`)
+## Mode: Blueprint (`--blueprint`)
 
-1. **Determine target**:
-   - **About the agent itself** (this agent's architecture, skills, memory, knowledge system) → write to `~/projects/trellis-knowledge/docs/self-improve/designs/{topic}.md`. Commit straight to `trellis-knowledge` main. **No PR, no review** — that repo never gets either.
-   - **About a code repo** → write to `{repo}/docs/designs/{topic}.md`. Branch `design/{topic}`, open a PR, run `/design-review --comment <PR>`.
-2. **Depth**: default to a single design doc (HLD-level). Only add an LLD if the user explicitly asks for one — write it as `{topic}-lld.md` alongside the base doc, referencing it, and run `/design-review --comment <PR> --detailed`.
-3. **Research first** if the topic needs an evidence base — invoke `/research`, don't skip straight to designing on assumption.
-4. **Write the doc** (see guidelines below).
-5. **Present to the user** for approval.
+The build blueprint an agent implements from. It usually follows an approved `/design` and covers one of its phases.
 
-### Design Doc Guidelines
-
-- **Length**: 6-10 pages (HLD); LLD 15-25 pages max
-- **Content**: component overview, integration points, technology choices with rationale, risks and mitigations. LLD adds: API contracts, module structure, testing requirements.
-- **Diagrams**: system context, ASCII is fine
-- **Audience**: understandable in a 2-minute skim — executive summary → details → appendices
-- **Prose over bullets** for reasoning; code in the doc is interfaces/pseudocode only — if it could be copy-pasted into the codebase, it belongs in implementation, not the doc
-
-### Skip the LLD when
-
-Well-understood patterns (CRUD, CLI tools, scripts), solo implementer, or the HLD already gives enough clarity. Don't write an LLD that's just code in markdown.
-
-### After a design doc is approved
-
-Parse it into discrete implementation tasks, propose issues via `--impl` mode for each, get the user's approval, then create them.
+1. **Read the design** it implements (link it). With no design and a one-way decision in play, stop and run `/design` first. With no design and only two-way choices, a blueprint alone is fine.
+2. **Write** `{repo}/docs/specs/{topic}.md`:
+   - **Implements:** a link to the design and the phase.
+   - **Files and interfaces:** every file the build touches or creates; signatures, schemas and contracts.
+   - **Behavior:** requirements as `REQ-n` lines, with edge cases.
+   - **Acceptance:** an end-to-end check that can be run, plus tests per `REQ`.
+   - **Out of scope.**
+   - **Key terms:** anything not in the glossary.
+3. **Polish** with `/polish <path> --profile blueprint`. A blueprint ships in the implementation PR, whose `/code-review` covers it. Written ahead of the build, it gets its own PR on a `spec/<topic>` branch, opened per the **Merging** section of AGENTS.md (branch in a worktree under `~/projects/.worktrees/`, PR body names its lane, then `/code-review`). Show it to the user first only when the design's decisions requested ask to review the build.
+4. Parse it into `--impl` issues when the work splits across PRs.
 
 ---
 
@@ -109,10 +101,10 @@ Parse it into discrete implementation tasks, propose issues via `--impl` mode fo
 [What the deliverable looks like]
 
 ### Feeds Into
-[Decision, design spec, implementation, or standalone knowledge]
+[Decision, design, blueprint, implementation, or standalone knowledge]
 ```
 
-3. **Present to the user** for alignment
+3. **Polish, then present** to the user for alignment (`/polish` on the brief)
 4. **Invoke `/research`** with the brief as the dispatch prompt
 
 ---
@@ -123,7 +115,7 @@ All spec artifacts:
 
 ```yaml
 ---
-type: impl | design | research
+type: impl | blueprint | research
 topic: "brief-topic-slug"
 date: YYYY-MM-DD
 ---
@@ -135,4 +127,4 @@ date: YYYY-MM-DD
 
 - **Never push directly to main.** Code-repo work always goes branch → PR → review.
 - **Every PR needs a corresponding issue** — exceptions: the user says "skip issue", it's a pure docs change, or it's a revert.
-- **`trellis-knowledge` is never the target of a PR or a review.** If asked to `/pr` or review something there, say so and commit directly to main instead.
+- **`trellis-knowledge` is never the target of a PR or a review.** If asked to open a PR for or review something there, say so and commit directly to main instead.
