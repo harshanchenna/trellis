@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# scripts/usage-governor — print which row of the usage-governor formula applies, before any
+# self-initiated work (a wake, a tap, a follow-up). 
+#
+# Reads ~/.local/state/trellis/usage.json (written by scripts/statusline.sh in a terminal session,
+# and by scripts/usage-snapshot from a partner's wake everywhere else) for the account's
+# latest 7-day rate_limits.seven_day snapshot: used_percentage (u) and resets_at. Computes
+# e = % of the current 7-day window elapsed, from resets_at back to "7 days before resets_at".
+# Partners refresh the snapshot on every wake (under 2 hours apart), so one whose written_at_utc
+# is missing, unreadable or more than 6 hours old means the refresh broke. Such a snapshot is
+# stale, and its number is used only as a floor: within one week usage only rises, so a throttle
+# it shows (row 2 or 3) still holds and is printed marked "stale". A stale snapshot that shows no
+# throttle, or whose reset is not inside the coming week, proves nothing: unknown. If the provider
+# resets the week early while the refresh is broken, a stale throttle outlasts it until
+# resets_at; removing usage.json clears it.
+#
+# Rows (first match wins), matching exit codes:
+#   0  normal                      — row 5: no self-initiated-work restriction
+#   1  HALT                        — row 1: ~/.local/state/trellis/HALT exists; no self-initiated work
+#   2  simmer (u>=70, >2d to reset) — row 2: only blocked-on-the-user / critical items
+#   3  ahead-of-pace (u > e)        — row 3: bite-sized only, one item per wake
+#   4  active-hours                 — row 4: defer unless urgent (STUB: always false for now)
+#   5  unknown                      — no usable usage.json snapshot (none yet, no seven_day window,
+#                                      or stale with no throttle to show); caller should treat this
+#                                      like row 5 (normal) but knows it's unverified
+#
+# Usage: scripts/usage-governor        (prints one line, sets exit code)
+set -uo pipefail
+
+STATE_DIR="$HOME/.local/state/trellis"
+HALT_FILE="$STATE_DIR/HALT"
+USAGE_FILE="$STATE_DIR/usage.json"
+
+# Row 1: HALT.
+if [ -f "$HALT_FILE" ]; then
+  echo "HALT: ~/.local/state/trellis/HALT exists — no self-initiated work"
+  exit 1
+fi
+
+# Row 4: active hours. STUB — always false until an active-hours histogram ("learned
+# from the timestamps of the user's messages") lands. Noted here so the formula's row order is right
+# even though this row can never fire yet.
+is_active_hours() {
+  return 1
+}
+
+if [ ! -f "$USAGE_FILE" ]; then
+  echo "unknown: no usage snapshot yet (~/.local/state/trellis/usage.json) — treat as normal, unverified"
+  exit 5
+fi
+
+U=$(jq -r '.rate_limits.seven_day.used_percentage // empty' "$USAGE_FILE" 2>/dev/null)
+RESETS_AT=$(jq -r '(.rate_limits.seven_day.resets_at | numbers | floor) // empty' "$USAGE_FILE" 2>/dev/null)
+
+if [ -z "$U" ] || [ -z "$RESETS_AT" ]; then
+  echo "unknown: usage snapshot has no seven_day window — treat as normal, unverified"
+  exit 5
+fi
+
+NOW=$(date -u +%s)
+WEEK_SECONDS=$((7 * 24 * 60 * 60))
+MAX_AGE_SECONDS=$((6 * 60 * 60))
+MAX_SKEW_SECONDS=300
+
+# Stale: nobody has refreshed the snapshot lately, so its number is only a floor (see header).
+STALE=""
+WRITTEN_AT=$(jq -r '.written_at_utc // empty' "$USAGE_FILE" 2>/dev/null)
+WRITTEN_EPOCH=""
+if [ -n "$WRITTEN_AT" ]; then
+  WRITTEN_EPOCH=$(date -u -d "$WRITTEN_AT" +%s 2>/dev/null || true)
+fi
+if [ -z "$WRITTEN_EPOCH" ]; then
+  STALE="has no readable written_at_utc"
+else
+  AGE_SECONDS=$((NOW - WRITTEN_EPOCH))
+  if [ "$AGE_SECONDS" -gt "$MAX_AGE_SECONDS" ]; then
+    STALE="is $(printf '%dh%02dm' $((AGE_SECONDS / 3600)) $(((AGE_SECONDS % 3600) / 60))) old (limit 6h)"
+  elif [ "$AGE_SECONDS" -lt $((0 - MAX_SKEW_SECONDS)) ]; then
+    STALE="is stamped in the future"
+  fi
+fi
+STALE_MARK=""
+if [ -n "$STALE" ]; then
+  if [ "$RESETS_AT" -le "$NOW" ] || [ "$RESETS_AT" -gt $((NOW + WEEK_SECONDS)) ]; then
+    echo "unknown: usage snapshot $STALE and its reset is not inside the coming week — treat as normal, unverified"
+    exit 5
+  fi
+  STALE_MARK=" [stale: snapshot $STALE; usage has only risen since]"
+fi
+
+WINDOW_START=$((RESETS_AT - WEEK_SECONDS))
+ELAPSED=$((NOW - WINDOW_START))
+if [ "$ELAPSED" -lt 0 ]; then ELAPSED=0; fi
+if [ "$ELAPSED" -gt "$WEEK_SECONDS" ]; then ELAPSED=$WEEK_SECONDS; fi
+E=$(awk -v e="$ELAPSED" -v w="$WEEK_SECONDS" 'BEGIN { printf "%.2f", (e / w) * 100 }')
+SECONDS_TO_RESET=$((RESETS_AT - NOW))
+DAYS_TO_RESET=$(awk -v s="$SECONDS_TO_RESET" 'BEGIN { printf "%.2f", s / 86400 }')
+
+# Row 2: simmer. u >= 70 and more than 2 days to reset.
+U_GE_70=$(awk -v u="$U" 'BEGIN { print (u >= 70) ? 1 : 0 }')
+MORE_THAN_2D=$(awk -v d="$DAYS_TO_RESET" 'BEGIN { print (d > 2) ? 1 : 0 }')
+if [ "$U_GE_70" = "1" ] && [ "$MORE_THAN_2D" = "1" ]; then
+  echo "simmer: u=${U}% >= 70 and ${DAYS_TO_RESET}d to reset (> 2d) — only blocked-on-the-user and critical items${STALE_MARK}"
+  exit 2
+fi
+
+# Row 3: ahead of pace. u > e.
+AHEAD=$(awk -v u="$U" -v e="$E" 'BEGIN { print (u > e) ? 1 : 0 }')
+if [ "$AHEAD" = "1" ]; then
+  echo "ahead-of-pace: u=${U}% > e=${E}% of the week elapsed — bite-sized only, one item per wake${STALE_MARK}"
+  exit 3
+fi
+
+# Row 4: active hours (stub, always false).
+if is_active_hours; then
+  echo "active-hours: defer unless urgent"
+  exit 4
+fi
+
+# A stale snapshot can show a throttle, never the absence of one.
+if [ -n "$STALE" ]; then
+  echo "unknown: usage snapshot $STALE and its last number (u=${U}%) shows no throttle — treat as normal, unverified"
+  exit 5
+fi
+
+# Row 5: normal.
+echo "normal: u=${U}% <= e=${E}% of the week elapsed, not simmering — normal self-initiated work"
+exit 0

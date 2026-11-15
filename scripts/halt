@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# scripts/halt — the kill switch.
+#
+# Creates or removes ~/.local/state/trellis/HALT. While it exists, hooks/halt-guard.sh
+# refuses the next tool call of any self-initiated turn (a wake, a scheduled job, a tap),
+# so work already running stops at its next step instead of running to completion.
+# It never stops a turn the user started themself — see hooks/halt-guard.sh for how that's told apart.
+#
+# Usage:
+#   scripts/halt "reason"   create HALT with a reason and a UTC timestamp
+#   scripts/halt --off      remove HALT
+#   scripts/halt --status   print whether HALT exists, and its reason/timestamp if so
+set -euo pipefail
+
+STATE_DIR="$HOME/.local/state/trellis"
+HALT_FILE="$STATE_DIR/HALT"
+
+usage() {
+  echo "usage: scripts/halt \"reason\" | --off | --status" >&2
+  exit 2
+}
+
+[[ $# -ge 1 ]] || usage
+
+case "$1" in
+  --off)
+    rm -f "$HALT_FILE"
+    echo "halt: removed $HALT_FILE"
+    ;;
+  --status)
+    if [[ -f "$HALT_FILE" ]]; then
+      echo "halt: ACTIVE"
+      cat "$HALT_FILE"
+    else
+      echo "halt: not active"
+    fi
+    ;;
+  -h|--help)
+    usage
+    ;;
+  *)
+    REASON="$*"
+    mkdir -p "$STATE_DIR"
+    TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    TMP="$(mktemp "$STATE_DIR/.HALT.XXXXXX")"
+    {
+      echo "reason: $REASON"
+      echo "set_at_utc: $TS"
+    } >"$TMP"
+    mv "$TMP" "$HALT_FILE"
+    echo "halt: set ($TS): $REASON"
+    ;;
+esac

@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# scripts/usage-snapshot — write the account's 7-day usage snapshot for scripts/usage-governor
+# from numbers the caller already holds. 
+#
+# scripts/statusline.sh writes the same file, but a status line is only drawn by the terminal
+# UI. Partner sessions run under Remote Control with no terminal, so in them it never wrote one
+# and the governor would answer "unknown" on every wake. Those sessions do carry the numbers in
+# their own event stream, as `rate_limit_event` records, which a long-running session reads on
+# each wake and passes here.
+#
+# Usage: scripts/usage-snapshot <utilization> <resets_at>
+#   utilization  the seven_day window's utilization as a fraction, as the event gives it
+#                (0.42 means 42% used). A value above 2 is refused: it is almost certainly a
+#                percentage passed by mistake. A mistaken 1 or 2 can't be told from the fractions
+#                and is stored as 100% or 200%, which errs toward throttling.
+#   resets_at    that window's reset time, unix epoch seconds. Refused when it is in the past or
+#                earlier than the snapshot's own (an event from an earlier week), or more than
+#                7 days ahead.
+#
+# Writes ~/.local/state/trellis/usage.json in the shape statusline.sh writes, atomically (temp
+# file, then mv). The limit is account-wide, and each session only sees its own latest event,
+# which can be older than what another session already wrote. Within one week the number only
+# rises, so for the same resets_at the higher number is the newer one: when the snapshot already
+# holds a higher number for this week it is kept, with a fresh timestamp, and the lower one is
+# dropped. A wrong high number therefore stays until the week resets; remove usage.json to clear
+# it. Exit 0 written or kept, 2 refused (nothing written).
+set -uo pipefail
+
+STATE_DIR="$HOME/.local/state/trellis"
+USAGE_FILE="$STATE_DIR/usage.json"
+WEEK_SECONDS=$((7 * 24 * 60 * 60))
+
+refuse() {
+  echo "usage-snapshot: $1 — nothing written" >&2
+  exit 2
+}
+
+[ "$#" -eq 2 ] || refuse "usage: usage-snapshot <utilization 0-2> <resets_at epoch seconds>"
+UTILIZATION="$1"
+RESETS_AT="$2"
+
+[[ "$UTILIZATION" =~ ^(0|[1-9][0-9]*)(\.[0-9]+)?$ ]] || refuse "utilization '$UTILIZATION' is not a number"
+[[ "$RESETS_AT" =~ ^[1-9][0-9]{0,11}$ ]] || refuse "resets_at '$RESETS_AT' is not epoch seconds"
+
+IN_RANGE=$(awk -v u="$UTILIZATION" 'BEGIN { print (u <= 2) ? 1 : 0 }')
+[ "$IN_RANGE" = "1" ] || refuse "utilization '$UTILIZATION' is above 2; pass the fraction (0.42), not the percentage"
+
+NOW=$(date -u +%s)
+[ "$RESETS_AT" -gt "$NOW" ] || refuse "resets_at '$RESETS_AT' is in the past; that event is from an earlier week"
+[ "$RESETS_AT" -le $((NOW + WEEK_SECONDS)) ] || refuse "resets_at '$RESETS_AT' is more than 7 days ahead"
+
+# What the snapshot already holds, when it is believable (numbers, and a reset inside the coming
+# week): "earlier" = this event is from a week before the snapshot's, "keep" = same week and the
+# snapshot's number is higher, anything else = replace.
+VERDICT=$(jq -r --argjson utilization "$UTILIZATION" --argjson resets_at "$RESETS_AT" \
+    --argjson latest_reset "$((NOW + WEEK_SECONDS))" '
+  .rate_limits.seven_day as $have
+  | (($utilization * 10000 | round) / 100) as $incoming
+  | if ($have.used_percentage | type) != "number" or ($have.resets_at | type) != "number" then "replace"
+    elif $have.resets_at > $latest_reset then "replace"
+    elif $have.resets_at > $resets_at then "earlier"
+    elif $have.resets_at == $resets_at and $have.used_percentage > $incoming then "keep"
+    else "replace" end' "$USAGE_FILE" 2>/dev/null)
+[ "$VERDICT" != "earlier" ] || refuse "resets_at '$RESETS_AT' is earlier than the snapshot's; that event is from an earlier week"
+
+mkdir -p "$STATE_DIR"
+TMP="$(mktemp "$STATE_DIR/.usage.json.XXXXXX")"
+WRITTEN_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+NOTE=""
+if [ "$VERDICT" = "keep" ]; then
+  if jq --arg written_at "$WRITTEN_AT" '.written_at_utc = $written_at' "$USAGE_FILE" >"$TMP" 2>/dev/null; then
+    mv "$TMP" "$USAGE_FILE"
+    NOTE=" (kept: the snapshot's number is higher than this event's, so this event is older)"
+  else
+    rm -f "$TMP"
+    refuse "could not rewrite the snapshot"
+  fi
+elif jq -n --argjson utilization "$UTILIZATION" --argjson resets_at "$RESETS_AT" \
+    --arg written_at "$WRITTEN_AT" \
+    '{rate_limits: {seven_day: {used_percentage: (($utilization * 10000 | round) / 100),
+                                resets_at: $resets_at}},
+      written_at_utc: $written_at, source: "rate_limit_event"}' >"$TMP" 2>/dev/null; then
+  mv "$TMP" "$USAGE_FILE"
+else
+  rm -f "$TMP"
+  refuse "could not write the snapshot (is jq installed?)"
+fi
+
+USED_PERCENTAGE=$(jq -r '.rate_limits.seven_day.used_percentage' "$USAGE_FILE" 2>/dev/null)
+echo "usage-snapshot: 7d ${USED_PERCENTAGE}% used, resets $(date -u -d "@$RESETS_AT" +%Y-%m-%dT%H:%MZ)${NOTE}"
