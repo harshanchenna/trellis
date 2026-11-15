@@ -59,4 +59,3 @@ Then wire it in:
 - Commit only your own paths straight to main in the knowledge repo, then push with `scripts/kb-push`. The knowledge repo is never reviewed.
 - Tell the running sessions the project exists and how it touches them; `ListAgents` shows who's running. If there's real domain work waiting, hand it to whichever session owns that work, in a doc and a message.
 - If the project should have a skill or a scheduled job, suggest `/skill-builder` or `/cron-builder` rather than building it here.
-</content>
