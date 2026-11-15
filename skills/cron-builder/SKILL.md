@@ -2,7 +2,7 @@
 name: cron-builder
 description: "Schedule an existing skill or script as a trellis-cron job: align on cadence and latitude, write the .job file and README row, review it, then install the timer and prove it with a real systemd run. Use when the user says 'run X every day/week', 'schedule X', 'make a cron for X', or /cron-builder."
 argument-hint: "<skill or script> [schedule]"
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Skill(pr *), Skill(code-review *), Skill(skill-builder *)
+allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Skill(code-review *), Skill(skill-builder *)
 ---
 
 # /cron-builder
@@ -33,7 +33,7 @@ Ask 2–3 questions with `AskUserQuestion`, each with a recommended default. If 
   - Adding a new exception widens what a job can reach, so it's the user's call, not the builder's.
 - Its commits to the knowledge repo are path-limited (`-- <paths>`) and pushed with `scripts/kb-push`.
 
-Fix any gaps in the skill through its own lane (`/pr`, reviewed) before the job lands.
+Fix any gaps in the skill through its own lane (a PR per the **Merging** section of AGENTS.md, reviewed) before the job lands.
 
 ## 3. Write the job
 
@@ -48,8 +48,8 @@ Do this in a trellis-cron worktree under `~/projects/.worktrees/`:
 
 ## 5. Install and prove
 
-Enabling a timer is a deploy step the user drives (trellis-cron `AGENTS.md`). It also touches shared ground, so message the running sessions first.
-1. Fast-forward the main clone. Ask the user to run `bin/install --enable`. Never run it yourself.
+Enabling a timer touches shared ground, so message the running sessions first.
+1. Fast-forward the main clone, then run `bin/install --enable-job <name>` from it. It enables only that timer, and refuses a job that isn't on `origin/main` or lacks `AGENT_ENABLE="yes"` (trellis-cron `AGENTS.md`). For any other job, ask the user to enable it. Never run `bin/install --enable`, which turns on every job.
 2. **Prove the job with a real systemd run, not a shell:** `systemctl --user start trellis-cron-<name>.service`. Interactive shells have a different PATH and environment; a smoke test from a shell can pass while every scheduled run fails (`claude` not on the systemd PATH).
 3. Read `~/.local/state/trellis-cron/<name>/last.json`. You need exit 0, `is_error` false, and no `permission_denials`. Fix any denial in the skill's allowlist, then run it again.
 4. Confirm that `systemctl --user list-timers` shows the next run.
