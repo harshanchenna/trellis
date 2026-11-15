@@ -1,8 +1,8 @@
 ---
 name: skill-builder
-description: "Build a new skill for the agent, or rework an existing one, from an idea: align on intent, research what's been tried, align on the design, test it on a few prompts, then ship it through /pr and /code-review. Use when the user says 'build a skill', 'make you able to X', 'skill for X', or /skill-builder, including when the new skill should also run on a schedule (it hands off to /cron-builder after)."
+description: "Build a new skill for the agent, or rework an existing one, from an idea: align on intent, research what's been tried, align on the design, test it on a few prompts, then ship it as a PR per the Merging section of AGENTS.md, then /code-review. Use when the user says 'build a skill', 'make you able to X', 'skill for X', or /skill-builder, including when the new skill should also run on a schedule (it hands off to /cron-builder after)."
 argument-hint: "<what the skill should do>"
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Agent, Skill(research *), Skill(pr *), Skill(code-review *), Skill(cron-builder *), Skill(anthropic-skills:skill-creator *)
+allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Agent, Skill(research *), Skill(code-review *), Skill(cron-builder *), Skill(anthropic-skills:skill-creator *)
 ---
 
 # /skill-builder
@@ -13,10 +13,10 @@ Turns an idea into a reviewed, tested skill in `trellis/skills/`. Four phases. D
 
 Before anything else, check the idea against what already exists:
 - **An existing skill.** Read the `description` lines in `skills/*/SKILL.md`. If one already covers the idea, extend it rather than add a near-twin. Overlapping descriptions make triggering a coin flip.
-- **The platform.** Claude Code, the installed plugins, or a connected MCP may already do it. Check the docs before building a workaround.
+- **The platform.** The current harness, the installed plugins, or a connected MCP may already do it. Check the docs before building a workaround.
 - **Something other than a skill:**
   - A one-line behavior rule is a memory feedback file or a line in `AGENTS.md`.
-  - Something that must happen automatically on an event is a hook. Hooks are in the user's merge lane.
+  - Something that must happen automatically on an event is a hook. A new hook, or a hook that does more, is in the user's merge lane.
   - A recurring run of an existing skill is `/cron-builder`.
   - A new domain of knowledge is `/init-project`.
 
@@ -49,7 +49,7 @@ Present 2–3 concrete options grounded in the research, each with its tradeoff.
 
 ## 4. Build
 
-Follow the `/pr` flow: a branch in a worktree under `~/projects/.worktrees/`, never the checkout a session runs from.
+Open a PR per the **Merging** section of AGENTS.md: a branch in a worktree under `~/projects/.worktrees/` (never the checkout a session runs from), a PR body that names its lane, then `/code-review`.
 - **Shape:**
   - The description says what and when, in third person, with real trigger phrases.
   - `allowed-tools` is the narrowest list that works. A skill meant for a scheduled job gets per-command `Bash(...)` entries, not bare `Bash`.
