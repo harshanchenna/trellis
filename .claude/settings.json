@@ -8,25 +8,49 @@
     "additionalDirectories": [
       "~/projects/trellis-knowledge",
       "~/projects/trellis-cron"
+    ],
+    "allow": [
+      "Bash(~/projects/trellis/scripts/partner-wait:*)",
+      "Bash(gh pr merge -R <owner>/trellis:*)",
+      "Bash(gh pr merge -R <owner>/trellis-cron:*)",
+      "Bash(gh pr edit -R <owner>/trellis:*)",
+      "Bash(gh pr edit -R <owner>/trellis-cron:*)",
+      "Bash(~/projects/trellis-cron/bin/install --enable-job *)"
+    ],
+    "deny": [
+      "Bash(gh pr merge -R * -*R*)",
+      "Bash(gh pr merge -R * --repo*)",
+      "Bash(gh pr merge -R *github.com*)",
+      "Bash(gh pr edit -R * -*R*)",
+      "Bash(gh pr edit -R * --repo*)",
+      "Bash(gh pr edit -R *github.com*)",
+      "Bash(gh pr merge *--admin*)",
+      "Bash(git *--output*)",
+      "Bash(git *--ext-diff*)"
     ]
   },
+  "statusLine": {
+    "type": "command",
+    "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/statusline.sh\""
+  },
   "hooks": {
-    "PreCompact": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/hooks/pre-compact.sh\""
-          }
-        ]
-      }
-    ],
     "SessionStart": [
       {
         "hooks": [
           {
             "type": "command",
             "command": "bash \"$CLAUDE_PROJECT_DIR/hooks/session-start.sh\""
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/hooks/halt-guard.sh\""
           }
         ]
       }
