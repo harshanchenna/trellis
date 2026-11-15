@@ -31,6 +31,18 @@ never pushes, never creates the public repo, and never adds a remote, no matter 
 with; there is nobody there to have said "publish". `--publish` only ever runs in an interactive
 session, after you write the word "publish" in that session, for this specific build.
 
+**Reporting the outcome.** This skill is prose run by an agent, not a script, so nothing here can force
+a wrapping process to exit non-zero: an unattended run that halts at a gate below would still exit 0.
+End every run's final message with exactly one of these lines, so the result is unambiguous either way:
+
+- `RESULT: NO CHANGES - <short reason>`
+- `RESULT: BUILT - <n> commits ready for review`
+- `RESULT: PUBLISHED - <n> commits pushed`
+- `RESULT: HALTED - <short reason>`
+
+A `HALTED` run is a failure, not a quiet no-op. End the refused `--scheduled --publish` case above
+with `RESULT: HALTED - --scheduled and --publish together`.
+
 ## 0. First run
 
 If `~/projects/my-agent-public` doesn't exist yet:
@@ -69,7 +81,8 @@ git -C ~/projects/trellis diff --name-status "$LAST" "$HEAD"
 git -C ~/projects/trellis log --format='%h %ad %s' --date=short "$LAST..$HEAD"
 ```
 
-`$LAST` == `$HEAD` -> nothing changed since the last publish. Say so and stop.
+`$LAST` == `$HEAD` -> nothing changed since the last publish. Say so and stop (`RESULT: NO CHANGES`); don't touch
+`$STATE_FILE`, since `$LAST` already equals `$HEAD`.
 
 For each changed path, `git -C ~/projects/trellis diff "$LAST" "$HEAD" -- <path>` to see what
 actually moved, not just that it moved. Also read your own project notes on this work (open threads,
@@ -82,7 +95,7 @@ repo, its public target, and a treatment. **A path not in the manifest is never 
 are private until someone adds them.** Before touching anything else, check the manifest is still
 complete (see **Verify a manifest change** below). If the source repo has tracked files the manifest
 doesn't cover, stop and say so — the manifest needs a deliberate entry first (even `private`), not a
-guess made mid-run.
+guess made mid-run (`RESULT: HALTED - manifest incomplete`).
 
 See `manifest.example.yaml` for a minimal illustration of the four treatments below.
 
@@ -127,6 +140,11 @@ git -C ~/projects/my-agent-public add <paths just written for this unit>
 git -C ~/projects/my-agent-public commit -m "<what changed, plainly>"
 ```
 
+If every changed, non-private path ends up with nothing to write (all were `private`, or a rewrite came
+out identical to what's already there), this step produces zero new commits. Treat that like step 1's
+"nothing changed": skip steps 4 and 5, record `status: no changes` in step 6, and end with
+`RESULT: NO CHANGES`. A run that staged or pushed nothing must never claim it did.
+
 ## 4. Safety gates — hard stops
 
 Every scan below calls `command grep`, never bare `grep`. In some shells, including inside a Claude
@@ -166,7 +184,7 @@ test cannot be relied on to catch a real hit.
 If `gitleaks` isn't on this box, stop and treat the run as blocked rather than installing it — this
 skill never runs a package installer, scheduled or not. Write a message describing the block and ping
 yourself through whatever channel your scheduled jobs use, then stop the run entirely — don't fall
-through to the other scans below.
+through to the other scans below (`RESULT: HALTED - gitleaks not installed`).
 
 Once gitleaks is confirmed present, run the real scans over the **whole public working tree and its
 full history**, including commit messages:
@@ -186,7 +204,7 @@ case in step 3 (personal context sneaking into a message body no diff would show
 
 For the grep-based scans, a hit is exit `0` and a clean scan is exit `1` — treat exit `2` (a scan
 error, e.g. a malformed pattern) exactly like a hit, since it means the gate didn't actually run.
-Any hit or scan error on any of the five blocks the publish. Stop before step 5. Fix it at the
+Any hit or scan error on any of the five blocks the publish. Stop before step 5 (`RESULT: HALTED - denylist or gitleaks hit`). Fix it at the
 source — generalize harder, or move the path to `private` in the manifest — and rebuild from step 2;
 don't hand-edit around a hit. If a hit is in history from an earlier run in *this* repo (which has no
 remote yet), rewrite the offending commit now (`git filter-repo`, or just don't push that branch and
@@ -229,16 +247,17 @@ and cheap to redo.
 Publish state is bookkeeping about this box's runs, not public-repo content — it stays out of the
 public working repo entirely, at `$STATE_FILE` from step 1
 (`~/.local/state/trellis-cron/publish/state`). Set `STATUS` to `published` if step 5's push actually
-happened this run, or `built` if steps 1-4 finished but step 5 hasn't pushed yet (a plain run awaiting
-review, or any `--scheduled` run — those never push):
+happened this run and pushed at least one new commit, `built` if steps 1-4 finished with at least one new
+commit but step 5 hasn't pushed yet (a plain run awaiting review, or any `--scheduled` run — those never
+push), or `no changes` if step 3 produced zero new commits:
 
 ```
 trellis-commit: <HEAD>
-status: <built|published>
+status: <no changes|built|published>
 timestamp: <date -u +%Y-%m-%dT%H:%M:%SZ>
 ```
 
-Add one line to your own project notes for this work: date, what changed, pushed or pending review.
+Close the run with the matching `RESULT:` line, naming the commit count. Add one line to your own project notes for this work: date, what changed, pushed or pending review.
 
 ## Verify a manifest change
 
