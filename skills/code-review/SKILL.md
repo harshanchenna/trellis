@@ -9,7 +9,7 @@ Provide a code review for the given pull request.
 **`trellis-knowledge` is never the target of a PR or a review.** If asked to review something there, say so and stop — that repo takes direct commits, there's no PR to review.
 
 **Agent assumptions (applies to all agents and subagents):**
-- All tools are functional and will work without error. Do not test tools or make exploratory calls.
+- Use the tools exposed by the current runtime. Discover required tool names when needed, but do not make unrelated exploratory calls; report unavailable capabilities rather than assuming a tool exists.
 - Only call a tool if it is required to complete the task.
 - Reviewer subagents see none of the orchestrator's context or memory — every dispatch prompt must be self-contained (PR intent, diff/context, and any repo-convention text quoted in full, not referenced by path).
 
@@ -43,13 +43,14 @@ Parse arguments for depth. Default is **standard**.
 
 Check whether: the PR is closed, is a draft, doesn't need review (automated/trivial), or has already been reviewed by this workflow (`gh pr view <PR> --comments`, look for prior review comments from this workflow). If any is true, stop.
 
-Still review Claude-generated PRs — the point is to catch bugs, not to avoid reviewing AI output.
+Still review agent-generated PRs — the point is to catch bugs, not to avoid reviewing AI output.
 
 ## Step 2: Gather repo conventions (haiku agent)
 
 Launch a haiku agent to find and **read** (not just list) the repo's convention files for the changed paths:
 - The root `AGENTS.md` or `CLAUDE.md`, whichever exists, **read from the PR's base branch** (`git -C <repo> show origin/<base>:AGENTS.md`), not from the PR branch. A PR must be judged against the rules that were in force before it, or a PR that weakens a rule passes by construction.
 - Any nested `AGENTS.md`/`CLAUDE.md` in directories containing files the PR modifies
+- On a code repo (any repo other than the agent and cron repos whose diff touches source code, tests, or build and run config): the full text of `docs/engineering-standards.md` from the agent repo, with its rule numbers. Get it with `git -C ~/projects/<your-agent-repo> fetch -q origin main`, then `git -C ~/projects/<your-agent-repo> show origin/main:docs/engineering-standards.md`. Return the whole file, not excerpts. The repo's own `AGENTS.md` wins where they differ.
 
 Return the actual text (or the relevant excerpts) — the orchestrator will paste this directly into each compliance reviewer's prompt in Step 4, since those subagents can't read the orchestrator's context and there's no rules layer to auto-inherit it from.
 
@@ -59,12 +60,14 @@ Return: PR title and description, files changed with brief purpose, overall inte
 
 ## Step 4: Parallel review (3 sonnet agents, 1 haiku agent)
 
-Launch 4 agents in parallel. Each returns a list of issues with: file path and line number(s), description, and reason flagged (e.g. "convention violation", "bug", "logic error", "security"). Give every agent the PR title/description and the diff.
+Launch the agents in parallel. Each returns a list of issues with: file path and line number(s), description, and reason flagged (e.g. "convention violation", "bug", "logic error", "security"). Give every agent the PR title/description and the diff.
 
 ### Agents 1 + 2: Convention compliance (redundant pair: agent 1 sonnet, agent 2 haiku)
 Give both agents the AGENTS.md/CLAUDE.md text gathered in Step 2 verbatim, plus the diff. Audit changes against it. Only flag a violation when the file being checked is covered by that convention file's scope (same path or a parent directory).
 
-**If the PR modifies `skills/code-review/` or `skills/design-review/`**: review it using the procedure as it exists on the base branch (`git show origin/<base>:skills/code-review/SKILL.md`), never the PR's own version, and state in the output that the PR changes the review gate, so the user merges it. Make the same statement, naming the lane `AGENTS.md`'s **Merging** section reserves for the user, for any PR in that lane: it changes that paragraph, removes or loosens an invariant, widens the agent's access (`.mcp.json` servers or commands, `enabledMcpjsonServers`, `permissions`, hooks), or is a major re-architecture.
+On a code repo, also give them the engineering standards from Step 2. Each flagged standard cites its rule number. The scope rule above doesn't limit the standards: they cover the whole diff, and the docs rule fires on a README or AGENTS.md the diff leaves out. Always check the docs rule (the standards' **Docs** section): if the PR adds, removes, moves or renames a top-level package or folder, changes how the system works (a component, a data flow, a boundary), or changes a build, test, run or deploy command, and it touches neither the README nor AGENTS.md and the PR body doesn't say why, that's **Important**. Then go through the test changes on their own (the standards' **Review of the test diff** section). Each of these is **Important**: a weakened assertion or widened tolerance, or a changed golden file or expected value, with no reason in the PR body; a new skip or xfail; a silent fallback (a swallowed exception, `fillna(0)`, a retry that hides an error) the PR doesn't justify; a new `noqa` or `type: ignore` without a debt-register id (`DEBT-<n>` or an issue number).
+
+**If the PR modifies `skills/code-review/ or `skills/design-review/`**: review it using the procedure as it exists on the base branch (`git show origin/<base>:skills/code-review/SKILL.md`), never the PR's own version, and state in the output that the PR changes the review gate, so the user merges it. Make the same statement, naming the lane `AGENTS.md`'s **Merging** section reserves for the user, for any PR in that lane: it changes that paragraph, removes or loosens an invariant, widens the agent's access (`.mcp.json` servers or commands, `enabledMcpjsonServers`, `permissions`, hooks), or is a major re-architecture.
 
 **If the PR modifies `AGENTS.md` or `CLAUDE.md`**: give compliance agent 1 (the Sonnet one) the base-branch and PR-branch versions side by side and have it list every invariant or rule that was removed, loosened, narrowed in scope, or given a new exception, quoting before and after. Each one is reported at **Important** or higher, even if intended, so the user sees it called out rather than buried in a diff. This matters most for `/self-improve` PRs.
 
@@ -84,7 +87,7 @@ Do NOT flag: style/quality nits, input-dependent maybes, subjective suggestions,
 
 ## Step 5: Validate issues (parallel sonnet agents)
 
-For each Step 4 issue, launch a validation agent with: PR title/description, the issue, and relevant code context. Confirm with high confidence — e.g. "variable undefined" → verify it actually isn't defined; "convention violation" → verify the rule is scoped to this file and actually violated.
+For each Step 4 issue, launch a validation agent with: PR title/description, the issue, and relevant code context. Include the cited rule's text for a finding that cites the engineering standards. Confirm with high confidence — e.g. "variable undefined" → verify it actually isn't defined; "convention violation" → verify the rule is scoped to this file and actually violated.
 
 ## Step 6: Filter and output
 
@@ -159,3 +162,12 @@ Found N issue(s): X critical, Y important, Z nit
 - If `--comment` isn't given, print the review instead of posting.
 - Cite/link each issue.
 - Repo name must match the reviewed repo in every URL.
+
+# Reporting to the user
+
+The PR comment (or the printed review, without `--comment`) is the record. The user hears about the review once, when it's finished, in a short briefing. There are no per-reviewer progress messages while it runs. A finding that is critical, such as a secret in the diff, is reported at once.
+- **Done:** the PR's number and title and what it changes, in plain words; how many findings at what severity, one plain line each; and what was fixed, and where. A removed or loosened rule keeps its before/after quote.
+- **Needs you:** who merges and why, in plain words; and anything else the user must decide, numbered.
+- **Next:** what happens after the merge, if anything.
+
+Without `--comment`, this summary comes first and the printed review follows it. When this skill runs inside a subagent, the summary is its hand-back, and the caller folds it into its own briefing.
