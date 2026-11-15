@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# scripts/partner-wait — a partner's heartbeat. The session runs this as a background Bash
+# command at the end of its turn; it blocks until there is something for the partner to look
+# at, prints one line saying why, and exits. The exit re-invokes the session, which does its
+# loop step and starts a fresh waiter. No scheduled task, no cron: the loop lives in the session.
+#
+# Wakes on the first of:
+#   inbox   — ~/.local/state/trellis-cron/inbox/<project>.jsonl changed (a job reported)
+#   board   — a board.md line whose owner or waiting_on column is this partner appeared,
+#             changed or went away
+#   org     — ~/projects/trellis-knowledge/ORG.md (the roster file, if you keep one) changed
+#   timer   — the max interval passed with nothing else (default 110m, jittered by up to
+#             ±5m, and never more than a quarter of max). It stays under 2h because the
+#             harness kills a background command at its timeout (max 7200000 ms), and a
+#             kill is not a wake.
+# Peer messages and the user's own messages wake the session natively; they don't go through here.
+#
+# Each time it starts waiting (after the HALT and lock checks pass) it touches
+# ~/.local/state/trellis/beat/<project>. That mtime is the partner's liveness beat: trellis-cron's
+# a watchdog job can ping the user when a beat goes stale (a failed turn never restarts the waiter).
+#
+# Exits 3 without waiting if HALT is set (the loop stops until the user clears it), and 4 if
+# another waiter for the same project is already running (one heartbeat per partner).
+#
+# Usage: scripts/partner-wait <project> [max-seconds]
+set -uo pipefail
+
+project="${1:?usage: partner-wait <project> [max-seconds]}"
+max="${2:-6600}"
+# The harness kills a background command at 2h; keep the deadline (max + jitter) under it.
+(( max > 6600 )) && max=6600
+state="$HOME/.local/state/trellis"
+halt="$state/HALT"
+lockfile="$state/wait/$project.lock"
+inbox="$HOME/.local/state/trellis-cron/inbox/$project.jsonl"
+kb="$HOME/projects/trellis-knowledge"
+poll=60
+
+if [ -f "$halt" ]; then
+  echo "partner-wait $project: HALT is set; not waiting. The loop stays stopped until the user clears it."
+  exit 3
+fi
+
+# One waiter per partner: hold an flock for our whole life. The kernel drops it when this
+# process dies, however it dies, so a crash can't leave a stale lock behind.
+mkdir -p "$state/wait"
+exec 9>>"$lockfile"
+if ! flock -n 9; then
+  echo "partner-wait $project: a waiter is already running; not starting another."
+  exit 4
+fi
+
+# Liveness beat for a trellis-cron watchdog (the lock's mtime never changes, so it can't serve).
+mkdir -p "$state/beat" && touch "$state/beat/$project"
+
+sig() { stat -c '%Y %s' "$1" 2>/dev/null || echo missing; }
+# Board lines are `<id> | owner | waiting_on | ...`; match the two columns exactly, not substrings.
+mine() {
+  awk -F'|' -v p="$project" '{ o=$2; w=$3; gsub(/^ +| +$/, "", o); gsub(/^ +| +$/, "", w); if (o == p || w == p) print }' \
+    "$kb/board.md" 2>/dev/null | md5sum
+}
+inbox0=$(sig "$inbox"); board0=$(mine); org0=$(sig "$kb/ORG.md")
+
+span=$(( max / 4 < 300 ? max / 4 : 300 ))
+jitter=$(( span > 0 ? (RANDOM % (2 * span + 1)) - span : 0 ))
+deadline=$(( $(date +%s) + max + jitter ))
+
+while :; do
+  sleep "$poll" 9>&-
+  if [ -f "$halt" ]; then
+    echo "partner-wait $project: HALT was set; stopping. The loop stays stopped until the user clears it."
+    exit 3
+  fi
+  [ "$(sig "$inbox")" != "$inbox0" ] && { echo "wake $project: inbox (a job reported; read past the cursor)"; exit 0; }
+  [ "$(mine)" != "$board0" ] && { echo "wake $project: board (a line naming $project changed)"; exit 0; }
+  [ "$(sig "$kb/ORG.md")" != "$org0" ] && { echo "wake $project: org (ORG.md changed)"; exit 0; }
+  [ "$(date +%s)" -ge "$deadline" ] && { echo "wake $project: timer (nothing pushed for ~$((max / 60))m; check due threads)"; exit 0; }
+done
