@@ -204,4 +204,3 @@ instructions.
 
 Report what's done, what's still open (e.g. "paste these three .env values, then re-run step 6's
 check"), and nothing that looks like a secret, even partially.
-</content>
