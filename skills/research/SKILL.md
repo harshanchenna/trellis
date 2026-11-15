@@ -20,7 +20,7 @@ Decision: can you answer in 1-2 searches → Quick. Need a few pages but context
 
 For a multi-file debugging question instead of a research one, dispatch `general-purpose`, not `researcher`. Tell it to state hypotheses before searching; check environment, config, and git history (`git log -S`, `git blame`) before reading code; cap itself at about 10 file reads; and return the root cause with a confidence level, the evidence, the hypotheses it ruled out, and the smallest check that would prove the cause. It's read-only unless you say otherwise.
 
-**Dispatching `researcher`**: give it a scoped sub-question (not the whole topic), an output tier — brief (~500 tok, 1-3 facts), standard (~1500 tok, most tasks), or detailed (~3000 tok, sprint sub-tasks) — and, if relevant, a preferred format (structured/table/bullets). It routes to the right source itself (see `agents/researcher.md`) and falls back to web search if an MCP source is down. It sees none of your memory — carry over anything it needs.
+**Dispatching `researcher`**: give it a scoped sub-question (not the whole topic), an output tier — brief (~500 tok, 1-3 facts), standard (~1500 tok, most tasks), or detailed (~3000 tok, sprint sub-tasks) — and, if relevant, a preferred format (structured/table/bullets). It routes to the right source itself (see `agents/researcher.md`) and falls back to web search for public information if an MCP source is down. Private account data has no web substitute; report that exact gap instead. It sees none of your memory — carry over anything it needs.
 
 ---
 
