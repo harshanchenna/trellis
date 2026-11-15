@@ -4,3 +4,4 @@
 .DS_Store
 # Session worktrees created by `claude rc --spawn worktree`
 .claude/worktrees/
+__pycache__/
