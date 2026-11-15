@@ -32,7 +32,7 @@ With `--check`, report only. Otherwise act per repo:
 - On `main`, clean, behind → `git pull --ff-only`.
 - On `main` with local commits or edits → don't push. Report it: config changes go through a branch and a PR.
 - On a feature branch → report branch, ahead/behind, and whether a PR exists (`gh pr list --head <branch>`). Push the branch only if it already has an upstream.
-- A pulled change to `.claude/settings.json`, `.mcp.json`, or `hooks/` takes effect next launch. Say so.
+- A pulled change to `AGENTS.md`, `.claude/`, `.mcp.json`, or `hooks/` needs the affected session to relaunch. Say so.
 
 Also check: `.env` exists in `trellis` and has every key named in `.env.example` (report names of missing keys, never values).
 
