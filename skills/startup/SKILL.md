@@ -7,7 +7,7 @@ allowed-tools: Skill(sync *), Read, Glob, Grep, Bash
 
 # /startup
 
-`MEMORY.md` and `AGENTS.md` are already loaded. The session-start hook has already tried to fast-forward the knowledge repo; if it warned that it could not, run `/sync --check` first and tell the user.
+`MEMORY.md` and `AGENTS.md` are already loaded. The session-start hook has already tried to fast-forward the knowledge repo; if it warned that it could not, run `/sync --check` first and report staleness before trusting remote state. Never autostash or rebase another session's work during orientation.
 
 ## 1. Ground in time
 
@@ -29,7 +29,7 @@ If the last commit is more than a few days old, say how long. State may be stale
 
 - With a topic or task: read only the matching `projects/<p>.md` (two if it spans domains). Follow its links into `docs/<p>/` only if the task needs them.
 - Without one: read the **Current state** and **Open threads** sections of every `projects/*.md`. Skip the reference bodies.
-- After compaction: also read `.state/handoff/<session_id>.md` if the hook surfaced it, and resume the in-flight work it describes.
+- After compaction: recover from the native conversation summary (it also names the full transcript, for a detail the summary lacks). If it is missing, inspect durable project state and the current worktree and name what is unknown. Verify current state before resuming in-flight work.
 
 Skim any `memory/feedback_*.md` whose index line looks relevant to the task.
 
