@@ -88,3 +88,7 @@ The agent exists only when launched from this repo. Nothing is installed into gl
 ## Changing config
 
 Branch → PR → `/code-review`. `/self-improve` proposes changes the same way.
+
+A re-review covers only the commits pushed after the last review, and each review comment records the head it covered and the procedure version it ran. Skill changes run the repository's own tests as well as plan and routing checks, and execution claims rest on fixed fixture outcomes; a plan-only pass is not an execution result (see `skills/skill-builder/`).
+
+Skills that refresh the knowledge repo before acting share one bounded prerequisite in `skills/sync/SKILL.md`: it preserves dirty work, never autostashes a peer's edits, stops on a paused rebase or merge, and permits only a clean fast-forward. `/update-state` can save its own paths while a refresh is deferred, and a push that needs remote reconciliation waits until the shared checkout is clean.
