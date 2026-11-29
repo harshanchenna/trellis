@@ -2,7 +2,7 @@
 name: voice
 description: "Drafts and checks writing in the user's own voice, and learns from their corrections. Use when the user says 'write this in my voice', 'draft a cover letter / blog post / message', 'voice check this', 'does this sound like me', 'this doesn't sound like me', 'too formal' or another correction to a draft's wording, or when another skill needs a voice pass on text the user will publish or send under their name."
 argument-hint: "draft|check|feedback [--mode technical|personal|reflective] [text or path]"
-allowed-tools: Read, Glob, Grep, Edit, Bash(git -C ~/projects/trellis-knowledge pull --rebase --autostash), Bash(git -C ~/projects/trellis-knowledge rebase --abort), Bash(git -C ~/projects/trellis-knowledge add docs/voice/:*), Bash(git -C ~/projects/trellis-knowledge commit -m "voice feedback" -- docs/voice/), Bash(~/projects/trellis-knowledge/scripts/kb-push)
+allowed-tools: Read, Glob, Grep, Edit, Bash(git -C ~/projects/trellis-knowledge status --porcelain=v1 --untracked-files=all), Bash(git -C ~/projects/trellis-knowledge ls-files --unmerged), Bash(git -C ~/projects/trellis-knowledge rev-parse --path-format=absolute --git-path rebase-merge --git-path rebase-apply --git-path MERGE_HEAD --git-path CHERRY_PICK_HEAD --git-path REVERT_HEAD --git-path sequencer), Bash(git -C ~/projects/trellis-knowledge rev-parse --abbrev-ref HEAD), Bash(git -C ~/projects/trellis-knowledge rev-parse --abbrev-ref --symbolic-full-name @{upstream}), Bash(git -C ~/projects/trellis-knowledge fetch -q origin), Bash(git -C ~/projects/trellis-knowledge rev-list --left-right --count HEAD...@{upstream}), Bash(git -C ~/projects/trellis-knowledge pull --ff-only --no-autostash), Bash(git -C ~/projects/trellis-knowledge add docs/voice/:*), Bash(git -C ~/projects/trellis-knowledge commit -m "voice feedback" -- docs/voice/), Bash(~/projects/trellis-knowledge/scripts/kb-push)
 ---
 
 # /voice
@@ -87,7 +87,7 @@ Check reports issues and suggests rewrites. It doesn't silently rewrite. A calli
 
 `/voice feedback`, or whenever the user corrects voice in conversation ("too formal", "I'd never say that", or they rewrite a line).
 
-1. Sync first, since other sessions write to this repo: `git -C ~/projects/trellis-knowledge pull --rebase --autostash`. If it conflicts, run `git -C ~/projects/trellis-knowledge rebase --abort`, stop, and show the user the conflict.
+1. Follow [the shared knowledge-refresh procedure](../sync/SKILL.md#refresh-before-another-skill), since other sessions write to this repo. Continue only after it succeeds; otherwise stop and report the deferred or failed task.
 2. Get the pair: what felt wrong, and how the user would actually say it. If they gave only a reaction ("still sounds like marketing copy"), log that as the correction.
 3. Diagnose which profile rule it broke, or the gap in the profile that let it through. Give it a short **pattern label**, and reuse an existing label from the log when it's the same pattern.
 4. Append it to `voice/voice-feedback-log.md` in the log's existing format:
