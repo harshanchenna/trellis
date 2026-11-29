@@ -15,7 +15,8 @@
       "Bash(gh pr merge -R <owner>/trellis-cron:*)",
       "Bash(gh pr edit -R <owner>/trellis:*)",
       "Bash(gh pr edit -R <owner>/trellis-cron:*)",
-      "Bash(~/projects/trellis-cron/bin/install --enable-job *)"
+      "Bash(~/projects/trellis-cron/bin/install --enable-job *)",
+      "Read(~/scratch/**)"
     ],
     "deny": [
       "Bash(gh pr merge -R * -*R*)",
