@@ -8,6 +8,8 @@ Provide a code review for the given pull request.
 
 **`trellis-knowledge` is never the target of a PR or a review.** If asked to review something there, say so and stop — that repo takes direct commits, there's no PR to review.
 
+**Run the current procedure.** A session's checkout stays at the commit it started from, so its copy of this file goes stale. Once, before Step 1: run `git -C ~/projects/<your-agent-repo> fetch -q origin main`, then compare `git -C ~/projects/<your-agent-repo> rev-parse --short origin/main:skills/code-review/SKILL.md` with `git -C <this session's agent-repo checkout> rev-parse --short HEAD:skills/code-review/SKILL.md`. If they differ, follow `git -C ~/projects/<your-agent-repo> show origin/main:skills/code-review/SKILL.md` instead of this copy, and skip this paragraph there. The first value is the `Procedure` in the output header; if the fetch fails, carry on with this copy and write `Procedure: <this copy's hash> (main not checked)`.
+
 **Agent assumptions (applies to all agents and subagents):**
 - Use the tools exposed by the current runtime. Discover required tool names when needed, but do not make unrelated exploratory calls; report unavailable capabilities rather than assuming a tool exists.
 - Only call a tool if it is required to complete the task.
@@ -41,7 +43,7 @@ Parse arguments for depth. Default is **standard**.
 
 ## Step 1: Pre-check (haiku agent)
 
-Check whether: the PR is closed, is a draft, doesn't need review (automated/trivial), or has already been reviewed by this workflow (`gh pr view <PR> --comments`, look for prior review comments from this workflow). If any is true, stop.
+Check whether: the PR is closed, is a draft, doesn't need review (automated/trivial), or has already been reviewed by this workflow at its current head (`gh pr view <PR> --comments`: a review comment whose `Reviewed head` is the PR's head). If any is true, stop. A review of an older head makes this a re-review (below); an earlier review comment with no `Reviewed head` line means a full review.
 
 Still review agent-generated PRs — the point is to catch bugs, not to avoid reviewing AI output.
 
@@ -93,6 +95,10 @@ For each Step 4 issue, launch a validation agent with: PR title/description, the
 
 Drop anything not validated in Step 5. Proceed to [Output](#output-format).
 
+## Re-review (a push after a review)
+
+Under **Merging** in `AGENTS.md`, a push after the review gets its new commits reviewed. `<reviewed head>` is the head named in the newest review comment, and `<head>` is the sha from `gh pr view <N> --json headRefOid`. Fetch the PR first (`git -C ~/projects/<repo> fetch -q origin pull/<N>/head`) and use the sha from then on, never `FETCH_HEAD`, which any other fetch in that clone overwrites. Run Steps 2 to 6, at the depth asked for, on `git -C ~/projects/<repo> diff <reviewed head>..<head>` only. Give every reviewer the earlier findings, and have compliance agent 1 also confirm that each earlier Critical or Important finding is fixed; one that isn't is carried into the new comment at its severity. The user-lane statement and the base-branch-procedure rule in Step 4 are judged on the whole PR, not the new commits. If `git -C ~/projects/<repo> merge-base --is-ancestor <reviewed head> <head>` fails (a rebase or a force-push), or `git -C ~/projects/<repo> rev-list --merges <reviewed head>..<head>` lists any merge commit, run a full review instead. These `git` commands are not in `allowed-tools`, so each goes through the normal permission check. Post a new comment; its first header line ends with ` (re-review of <reviewed head>)`.
+
 ---
 
 # Deep Review (`--deep`)
@@ -117,29 +123,41 @@ Validate all Step 5 + Step 6 survivors with full file context and any cross-code
 
 # Output Format
 
-## No issues
-
-Post via `gh pr comment` (if `--comment`), else print:
+Every review opens with the same three header lines, as a list, in this order and wording, so reviews can be counted by script:
 
 ```markdown
 ## Code Review
 
+- Reviewed head: <full sha> · Procedure: <short hash> · Depth: <standard or deep>
+- Reviewers (raised → validated): compliance-sonnet <n> → <m> · compliance-haiku <n> → <m> · bugs <n> → <m> · logic-security <n> → <m>
+- Tests: stated: <the command and result the PR body gives, in its words>
+```
+
+- `<n> → <m>`: the issues that reviewer returned in Step 4, and how many of them survived Step 5. An issue two reviewers raised counts for both. A reviewer that didn't run says why in place of its numbers. `--deep` adds its two reviewers, named `full-file` and `integration`.
+- `Tests:` The reviewers do not run tests, and neither does this procedure. The line repeats what the PR body states about them, which is the author's claim and not a check, or reads `Tests: not stated`. **Merging** still needs the tests to pass; whoever merges checks that.
+- `Procedure` reads `<this copy's hash> (main not checked)` when the fetch in **Run the current procedure** failed.
+- A re-review's first line ends with ` (re-review of <reviewed head>)`.
+
+## No issues
+
+Post via `gh pr comment` (if `--comment`), else print the header, then:
+
+```markdown
 No issues found. Checked for bugs and repo-convention compliance.
 ```
 
 ## Issues found
 
-Dedupe across agents, then post one PR comment (if `--comment`) or print:
+Dedupe across agents, then post one PR comment (if `--comment`) or print the header, then:
 
 ```markdown
-## Code Review
-
 Found N issue(s): X critical, Y important, Z nit
 
 ### 1. [Brief title]
 **File**: `path/to/file.py` (lines X-Y)
 **Severity**: Critical | Important | Nit | Pre-existing
 **Category**: Bug | Convention violation | Security | Logic error
+**Found by**: [reviewer names from the header]
 **Description**: [...]
 **Suggestion**: [How to fix, if straightforward]
 
@@ -165,7 +183,7 @@ Found N issue(s): X critical, Y important, Z nit
 
 # Reporting to the user
 
-The PR comment (or the printed review, without `--comment`) is the record. The user hears about the review once, when it's finished, in a short briefing. There are no per-reviewer progress messages while it runs. A finding that is critical, such as a secret in the diff, is reported at once.
+The PR comment (or the printed review, without `--comment`) is the record. A review that a merge under **Merging** relies on is run with `--comment`: a PR merged with no review comment on its head has no review on record. The user hears about the review once, when it's finished, in a short briefing. There are no per-reviewer progress messages while it runs. A finding that is critical, such as a secret in the diff, is reported at once.
 - **Done:** the PR's number and title and what it changes, in plain words; how many findings at what severity, one plain line each; and what was fixed, and where. A removed or loosened rule keeps its before/after quote.
 - **Needs you:** who merges and why, in plain words; and anything else the user must decide, numbered.
 - **Next:** what happens after the merge, if anything.
