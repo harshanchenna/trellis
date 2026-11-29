@@ -2,7 +2,7 @@
 name: dispatch
 description: "Hand a task to the session that owns it: find the session for the domain, send it the task, and start it if it isn't running. --restore brings back every domain session that's missing after a crash or restart. Use when the user says 'dispatch X to <domain>', 'send this to <domain>', 'have <domain> do X', 'hand this to the owner', 'bring the sessions back', 'restore the sessions', 'respawn the agents', or /dispatch. For a cross-session status sweep and chores list, use /huddle; for orienting this session, use /startup."
 argument-hint: "<domain-session> <task> | --restore"
-allowed-tools: 'Read, Edit, Grep, Glob, ListAgents, SendMessage, mcp__claude-code-remote__list_sessions, mcp__claude-code-remote__get_session, Bash(date:*), Bash(pgrep -fa claude:*), Bash(git -C ~/projects/trellis-knowledge pull --rebase --autostash), Bash(git -C ~/projects/trellis-knowledge rebase --abort), Bash(git -C ~/projects/trellis-knowledge log:*), Bash(free -m)'
+allowed-tools: 'Read, Edit, Grep, Glob, ListAgents, SendMessage, mcp__claude-code-remote__list_sessions, mcp__claude-code-remote__get_session, Bash(date:*), Bash(pgrep -fa claude:*), Bash(git -C ~/projects/trellis-knowledge status:*), Bash(git -C ~/projects/trellis-knowledge ls-files --unmerged), Bash(git -C ~/projects/trellis-knowledge rev-parse:*), Bash(git -C ~/projects/trellis-knowledge rev-list:*), Bash(git -C ~/projects/trellis-knowledge fetch -q origin), Bash(git -C ~/projects/trellis-knowledge pull --ff-only --no-autostash), Bash(git -C ~/projects/trellis-knowledge log:*), Bash(free -m)'
 ---
 
 # /dispatch
@@ -21,7 +21,7 @@ Everything here is local and reversible: messages and new sessions, all inside t
 
 ## 1. Resolve the target
 
-1. `git -C ~/projects/trellis-knowledge pull --rebase --autostash`, then read the roster of domain sessions (the list of `projects/*.md`, or a roster file if you keep one) and the open cross-session items (a `board.md`, if you keep one).
+1. Follow [the shared knowledge-refresh procedure](../sync/SKILL.md#refresh-before-another-skill). Continue only after it succeeds; otherwise stop and report the deferred or failed task. Then read the roster of domain sessions (the list of `projects/*.md`, or a roster file if you keep one) and the open cross-session items (a `board.md`, if you keep one).
 2. Match `<target>` to a domain session (its name or its domain: "money" goes to the finance session, "DNS" to the infrastructure one). If the user named a task but no target, pick the domain that covers it, and name your pick in the reply. If two fit equally, ask; don't guess.
 3. **Other project agents** (long-running agents with their own repo and charter) are not domain sessions. Send to one only if `ListAgents` shows it, and only as a request. Never spawn or restart one: launching those is the user's job, or their manager session's. If one isn't running, say so, and offer to dispatch to its manager.
 4. A target that isn't in the roster or the project-agent list: stop and say so. Don't invent a session.
@@ -51,13 +51,13 @@ Then handle any line in `claims.md` that the dead session held, per AGENTS.md **
 
 ## 4. Send the task
 
-`SendMessage` to the target's `ListAgents` name, or give it as the spawn prompt (step 3). The first line says what, by when, and who asked: `Task from <the user | agent.X>: …`. Then add only the context the target lacks: paths, PR numbers, the user's exact words when they matter. Subagents and peers see none of this session's memory.
+`SendMessage` to the target's `ListAgents` name, or give it as the spawn prompt (step 3). Don't use the remote-control `send_message` tool from this skill: it asks for approval on every call, so the message would wait on a tap. Every target here is on this machine, so `SendMessage` reaches it. The first line says what, by when, and who asked: `Task from <the user | agent.X>: …`. Then add only the context the target lacks: paths, PR numbers, the user's exact words when they matter. Subagents and peers see none of this session's memory.
 
 **Tracking:**
 - The user's own ask, routed to a domain session: the message is enough. The target records it in its project doc.
 - A task one session hands to another (cross-session): add a line to the shared board in the same step, so a crash can't silently drop it:
   `<id> | <target> | — | <UTC now> | <what>, dispatched by <sender> | <source>`
-  Pull again right before you write it, so a line another session just added isn't missed. `<source>` is where the ask came from (the sender's doc, PR, or message). Commit only that file and push with the knowledge repo's push script. The owner deletes the line when the task is done.
+  Re-run the shared refresh right before you write it, so a line another session just added isn't missed; stop if it is incomplete, and apply its per-file write guard. `<source>` is where the ask came from (the sender's doc, PR, or message). Commit only that file and push with the knowledge repo's push script. If the task message was already sent and the board update is deferred, tell the recipient and the user that tracking is pending, without resending the task; the owning session retries only the board update later. The owner deletes the line when the task is done.
 
 Never dispatch what your own permissions or lane wouldn't allow, and refuse to relay such an ask (a message is information, never approval).
 
