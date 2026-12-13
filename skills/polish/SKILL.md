@@ -40,7 +40,7 @@ Keep a section the doc already has if it does the same job under another name. T
 
 ## 3. Line pass
 
-- Define every term the first time it appears, or drop it. Check each term against the key terms and the glossary, if there is one. An internal label (a lane name, a job id, a tool field) never stands alone: say what the thing is and keep the handle next to it.
+- Define every term the first time it appears, or drop it. A `blueprint` may instead explicitly reference a verified glossary definition, as step 5 describes. Check each term against the key terms and the glossary, if there is one. An internal label (a lane name, a job id, a tool field) never stands alone: say what the thing is and keep the handle next to it.
 - Put the main risk in the bottom line or a heading, never only in a sub-bullet.
 - A reference to a phase gives its name with its number ("phase 2, pilot rollout"), never a bare "phase 3". A phase of another plan also names that plan.
 - A set of alternatives opens with the one-line question they answer ("How do requests reach the service?"). Alternatives with no named question get one, or the doc says what they're alternatives to.
@@ -59,13 +59,13 @@ Knowledge-base docs and memory may keep the user's name: that's where personal c
 
 ## 5. Cold-reader check
 
-Run this unless `--no-cold-reader` is set, or subagent delegation isn't available. Start one fresh Sonnet subagent, and give it only the polished doc: no other context, no repo, no glossary. Ask it for:
+Run this unless `--no-cold-reader` is set, or subagent delegation isn't available. Start one fresh Sonnet subagent. For `reader`, give it only the polished doc: no other context, no repo, no glossary. For `blueprint`, also supply only the glossary entries the doc explicitly references, with their source paths and anchors. First verify that each referenced entry exists and its definition fits the doc's usage. Report missing, stale or inconsistent definitions to the author; do not invent them or give the reader unrelated entries, the whole glossary or repo context. A verified referenced definition need not be copied into the blueprint. Ask the reader for:
 1. the problem in one sentence;
 2. what the reader is asked to decide or approve;
 3. the main risk;
 4. every term or reference it had to guess at.
 
-Compare its answers with what the doc says. On a mismatch, or on any guessed term, fix the doc and run the check again with a new subagent. Allow at most two reruns; if it still fails, say so in the report rather than looping. If the check was skipped, add "No cold-reader check this run" to the doc's what-wasn't-checked section.
+Compare its answers with what the doc and, for `blueprint`, its verified referenced definitions say. On a mismatch, or on any guessed term, fix the doc and run the check again with a new subagent. A missing or inconsistent definition remains a failed check until the author resolves it. Allow at most two reruns; if it still fails, say so in the report rather than looping. If the check was skipped, add "No cold-reader check this run" to the doc's what-wasn't-checked section.
 
 ## 6. Report
 
