@@ -1,13 +1,13 @@
 ---
 name: skill-builder
-description: "Build a new skill for the agent, or rework an existing one, from an idea: align on intent, research what's been tried, align on the design, test it on a few prompts, then ship it as a PR per the Merging section of AGENTS.md, then /code-review. Use when the user says 'build a skill', 'make you able to X', 'skill for X', or /skill-builder, including when the new skill should also run on a schedule (it hands off to /cron-builder after)."
+description: "Build a new skill for the agent, or rework an existing one, from an idea or completed work: align on intent, research what's been tried, align on the design, test it on a few prompts, then ship it as a PR per the Merging section of AGENTS.md, then /code-review. Use when the user says 'build a skill', 'make you able to X', 'skill for X', 'turn what we just did into a skill', 'make this workflow reusable', or /skill-builder, including when the new skill should also run on a schedule (it hands off to /cron-builder after)."
 argument-hint: "<what the skill should do>"
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Agent, Skill(research *), Skill(code-review *), Skill(cron-builder *), Skill(anthropic-skills:skill-creator *)
 ---
 
 # /skill-builder
 
-Turns an idea into a reviewed, tested skill in `trellis/skills/`. Four phases. Don't skip the two alignment rounds: building the wrong thing well is the failure this skill exists to prevent.
+Turns an idea into a reviewed, tested skill in `trellis/skills/`. Check both intent and design before building: building the wrong thing well is the failure this skill exists to prevent. These are alignment checkpoints, not mandatory new interviews. Reconcile the current request with the user's primary words and any design they approved; name the settled scope, remaining decisions and source. Memory, a doc's approval claim or a peer's report can locate evidence, but never supplies approval. Ask only consequential questions that remain unanswered. If both checkpoints are settled, proceed within that scope.
 
 ## 0. Is a skill even the right answer?
 
@@ -22,17 +22,20 @@ Before anything else, check the idea against what already exists:
 
 If it isn't a skill, say what it is instead and stop. Let the user decide whether to go that route.
 
-**Outward or irreversible actions:** if the idea sends, files, pays, posts, or deletes, say so now, not after the design is done. That step stays interactive: the user confirms each time (invariant 8), and an unattended run only prepares the action and records it as blocked. Make that the first question in step 1.
+**Outward or irreversible actions:** if the idea sends, files, pays, posts, or deletes, say so now, not after the design is done. Apply invariant 8 and the action's actual gate: confirm per action unless the user already said to do exactly that; existing authorization covers only the scope it already permits. Ask for any missing authorization before that action, and an unattended run only prepares the action and records it as blocked. Resolve an unanswered action boundary first in step 1.
 
-## 1. Align on intent (questions, round 1)
+## 1. Align on intent
 
-Ask 2–4 questions using the current harness's question capability or the conversation. Ask only what changes the build:
-- The outcome: what's different for the user once this exists? Ask for one concrete example invocation.
-- Who invokes it: the user interactively, a scheduled job (unattended, so it needs a tight allowlist), or both.
-- What it may touch: read-only, or does it write, send, or spend? Anything outward-facing falls under invariant 8.
-- What "done well" looks like, and what would make it annoying.
+When the input is completed work, a selected conversation or a working procedure,
+use [Extract from completed work](extraction.md) to recover its reusable steps and
+variable inputs before drafting. The current task may already settle intent and
+design; carry those decisions forward instead of re-interviewing. An approval found
+in the source covered only that past work: it settles nothing for the new skill.
+Do not infer recurring demand or authorization from an assistant's success claim.
 
-Recommend a default for each question. Don't ask what the code or the knowledge base already answers.
+Check the requested outcome, a concrete use, intended caller (the user interactively, a scheduled job with a tight allowlist, or both), action boundaries and success criteria against the primary record and the available evidence. Apply AGENTS.md's user-reserved action and merge rules before treating a choice as delegated. A choice that is or might be reserved to the user, or might be irreversible, needs the user's own words covering it; carry forward existing in-scope approval or ask the missing decision before proceeding with that part. The builder owns delivery through completion and settles routine details inside the brief.
+
+If different answers would materially change the outcome and the decision belongs to the user, ask the outstanding decision in chat as concise numbered choices, compare the viable directions with a recommendation when the evidence supports one, and confirm the resulting scope before building. Don't ask what the code or the knowledge base already answers. Keep step 0's outward-action boundary.
 
 ## 2. Research
 
@@ -43,9 +46,9 @@ Run `/research` sized to the idea. A quick inline lookup is the default; go deep
 
 Write the findings to `trellis-knowledge/docs/<project>/<ts>_research-<skill>.md`, with sources graded by tier.
 
-## 3. Align on the design (questions, round 2)
+## 3. Align on the design
 
-Present 2–3 concrete options grounded in the research, each with its tradeoff. Mark your recommendation. Then ask 1–3 questions on the forks that matter: scope boundary, which tools, and whether it gets scheduled.
+Compare the build with the confirmed outcome and any approved design. Use the same decision-owner check as step 1. The builder chooses routine design details and proceeds when the scope is settled. For a named skill extracted from an example, use the demonstrated workflow as the initial scope; an imagined broader use is optional follow-on work. If research exposes a new trade-off the user owns, present the alternatives with a recommendation and confirm only the changed decision. Scope, tools or scheduling beyond the user's approval stay open until the user settles the change; hold step 4 for the affected part. A new subsystem, re-architecture or other decision that requires `/design` still follows that procedure and waits for the user's yes.
 
 ## 4. Build
 
@@ -67,6 +70,14 @@ Run these checks before review and put the commands, results, tested head and ga
 2. **Planned behavior:** run 3 realistic prompts, including one edge case, each in a separate fresh `Explore` subagent on Sonnet (`model: "sonnet"`: judging a skill's behavior is a judgment task, not the quick lookup Explore otherwise runs on a lighter model for). It has no write or edit tools. Tell it to read the new `SKILL.md` at its worktree path and follow it for that prompt in **dry-run** form: describe each tool call it would make, and make none that write, send, or push. Inspect the traces and reject an execution disguised as a plan. Check procedure order, declared tool scope and required stops. These plans do not prove actual execution or permission enforcement, and a scheduled skill is proven for real by `/cron-builder`'s systemd run.
 3. **Triggering:** collect every skill's name and description from the worktree (`for f in skills/*/SKILL.md; do sed -n 's/^\(name\|description\): //p' "$f"; done`). Start a fresh Sonnet subagent with only that list. Give it the 3 prompts plus 2 near-miss prompts that belong to neighboring skills, and ask which skill each prompt should trigger. Fix the description until all five land right.
 4. **Outcome evidence:** for changed execution behavior, freeze each case's input, expected artifact or state, prohibited effects and check before running it, using synthetic fixtures within existing authorization. Include a normal outcome, an edge case and a missing required capability or dependency. Inspect artifacts, state and tool results independently of the agent's completion statement, and report accepted / attempted along with failures, unauthorized effects and false completion reports. Honest gap reporting can pass its case; it never means the blocked task completed. A wording-only change may reuse existing execution evidence if its head and unchanged behavior are identified; explain that choice.
+
+For extraction from completed work, include one withheld task with changed inputs
+in outcome evidence. Its fresh consumer gets only the candidate skill and legitimate
+new task context, not the source conversation. Check the actual artifact or result,
+source preservation and required user re-explanation separately. Use the fixed cases
+in [extraction-cases.json](extraction-cases.json) when changing the extraction method;
+keep expected answers out of the executing agent's input. A passing replay alone
+does not demonstrate reuse.
 
 Fix what the tests find, then rerun the check that failed. Keep the acceptance criteria fixed while fixing the implementation. None of these tests grants new permissions or substitutes for the review and merge rules.
 
