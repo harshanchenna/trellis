@@ -69,9 +69,9 @@ The agent exists only when launched from this repo. Nothing is installed into gl
 | `research` | Structured research: a quick inline lookup, a deep multi-agent dig, or a full staged sprint with persistent artifacts. |
 | `code-review` | Review a pull request for bugs, logic errors, and repo-convention compliance. |
 | `design-review` | Review a pull request for architectural fit, feasibility, and completeness. |
-| `skill-builder` | Build a new skill from an idea, or rework an existing one, through design, a quick test, and `/pr` + `/code-review`. |
+| `skill-builder` | Build a new skill from an idea or from completed work ("turn what we just did into a skill"), or rework an existing one, through design, tests and `/code-review`. |
 | `cron-builder` | Turn an existing skill or script into a scheduled job: cadence, latitude, the job file, and a proven systemd run. |
-| `self-improve` | Review how the agent has been performing and propose one concrete improvement to its own config as a PR. |
+| `self-improve` | Improve the agent or a named system: start from a valuable outcome, examine defects, process and paradigm, and carry the strongest change through review and verification. |
 | `dream` | Nightly consolidation: reconcile the last day into memory and project docs, audit older memory, prune stale rollups. |
 | `huddle` | Gather every running session's state, reconcile collisions, write one chores list, and hand each session its part back. |
 | `design` | Write a design doc from an agreed outline, one per milestone, in a declared length class; polished and reviewed before the user decides. |
@@ -89,6 +89,6 @@ The agent exists only when launched from this repo. Nothing is installed into gl
 
 Branch → PR → `/code-review`. `/self-improve` proposes changes the same way.
 
-A re-review covers only the commits pushed after the last review, and each review comment records the head it covered and the procedure version it ran. Skill changes run the repository's own tests as well as plan and routing checks, and execution claims rest on fixed fixture outcomes; a plan-only pass is not an execution result (see `skills/skill-builder/`).
+A re-review covers only the commits pushed after the last review, and each review comment records the head it covered and the procedure version it ran. Skill changes run the repository's own tests as well as plan and routing checks, and execution claims rest on fixed fixture outcomes; a plan-only pass is not an execution result (see `skills/skill-builder/`). Extraction from completed work separates reusable steps from task facts, extends an existing skill where one owns the outcome, and checks a fresh task with changed inputs (`skills/skill-builder/extraction.md`).
 
 Skills that refresh the knowledge repo before acting share one bounded prerequisite in `skills/sync/SKILL.md`: it preserves dirty work, never autostashes a peer's edits, stops on a paused rebase or merge, and permits only a clean fast-forward. `/update-state` can save its own paths while a refresh is deferred, and a push that needs remote reconciliation waits until the shared checkout is clean.
