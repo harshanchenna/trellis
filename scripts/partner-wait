@@ -9,10 +9,13 @@
 #   board   — a board.md line whose owner or waiting_on column is this partner appeared,
 #             changed or went away
 #   org     — ~/projects/trellis-knowledge/ORG.md (the roster file, if you keep one) changed
-#   timer   — the max interval passed with nothing else (default 110m, jittered by up to
-#             ±5m, and never more than a quarter of max). It stays under 2h because the
-#             harness kills a background command at its timeout (max 7200000 ms), and a
-#             kill is not a wake.
+#   timer   — the max interval passed with nothing else (default 50m, jittered by up to
+#             ±5m, and never more than a quarter of max). The default stays under one hour
+#             because a session's prompt cache lives one hour: a wake inside it reads the
+#             cached context, a wake after it pays to write the whole context again (in
+#             practice, most full-context rebuilds followed a longer quiet timer).
+#             It may never reach 2h: the harness kills a background command at its timeout
+#             (max 7200000 ms), and a kill is not a wake.
 # Peer messages and the user's own messages wake the session natively; they don't go through here.
 #
 # Each time it starts waiting (after the HALT and lock checks pass) it touches
@@ -26,7 +29,7 @@
 set -uo pipefail
 
 project="${1:?usage: partner-wait <project> [max-seconds]}"
-max="${2:-6600}"
+max="${2:-3000}"
 # The harness kills a background command at 2h; keep the deadline (max + jitter) under it.
 (( max > 6600 )) && max=6600
 state="$HOME/.local/state/trellis"
@@ -34,7 +37,7 @@ halt="$state/HALT"
 lockfile="$state/wait/$project.lock"
 inbox="$HOME/.local/state/trellis-cron/inbox/$project.jsonl"
 kb="$HOME/projects/trellis-knowledge"
-poll=60
+poll="${PARTNER_WAIT_POLL:-60}"  # tests shorten it
 
 if [ -f "$halt" ]; then
   echo "partner-wait $project: HALT is set; not waiting. The loop stays stopped until the user clears it."
