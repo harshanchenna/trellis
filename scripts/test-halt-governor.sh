@@ -170,6 +170,66 @@ write_snapshot_aged "$(date -u -d "@$((NOW + 3600))" +%Y-%m-%dT%H:%M:%SZ)" 10 $(
 "$REPO_ROOT/scripts/usage-governor" >/dev/null 2>&1
 check "written_at_utc an hour in the future, no throttle -> unknown (exit 5)" "$?" "5"
 
+
+echo
+echo "== scripts/usage-governor --improvement (reserve) =="
+GOV="$REPO_ROOT/scripts/usage-governor"
+snap() { # $1 = used, $2 = resets_at, $3 = written_at (default now)
+  echo "{\"rate_limits\": {\"seven_day\": {\"used_percentage\": $1, \"resets_at\": $2}}, \"written_at_utc\": \"${3:-$WRITTEN_NOW}\"}" >"$USAGE_FILE"
+}
+gov() { OUT=$("$GOV" "$@" 2>&1); RC=$?; }
+
+snap 50 $((NOW + WEEK - 3600)); gov
+check "no flag, u=50 e~0 -> ahead-of-pace unchanged (exit 3)" "$RC" "3"
+echo "$OUT" | grep -q "^ahead-of-pace"; check "no flag, ahead row text unchanged" "$?" "0"
+snap 75 $((NOW + 4 * 86400)); gov
+check "no flag, u=75 4d to reset -> simmer unchanged (exit 2)" "$RC" "2"
+snap 96 $((NOW + 4 * 86400)); gov
+check "no flag, u=96 -> simmer (exit 2)" "$RC" "2"
+
+snap 75 $((NOW + 4 * 86400)); gov --improvement
+check "flag, simmer day u=75 -> reserve (exit 3)" "$RC" "3"
+echo "$OUT" | grep -q "^reserve: u=75% .*one bite-sized item per wake"; check "reserve row text" "$?" "0"
+snap 50 $((NOW + WEEK - 3600)); gov --improvement
+check "flag, ahead-of-pace u=50 e~0 -> reserve (exit 3)" "$RC" "3"
+echo "$OUT" | grep -q "^reserve:"; check "ahead-of-pace reserve row text" "$?" "0"
+snap 94 $((NOW + 4 * 86400)); gov --improvement
+check "flag, u=94 (below ceiling) -> reserve (exit 3)" "$RC" "3"
+snap 95 $((NOW + 4 * 86400)); gov --improvement
+check "flag, u=95 (ceiling) -> simmer (exit 2)" "$RC" "2"
+snap 96 $((NOW + 4 * 86400)); gov --improvement
+check "flag, u=96 simmer day -> simmer (exit 2)" "$RC" "2"
+snap 96 $((NOW + 86400)); gov --improvement
+check "flag, u=96 ahead-of-pace day -> same as ordinary, ahead-of-pace (exit 3, not reserve)" "$RC" "3"
+case "$OUT" in ahead-of-pace:*) R=ok ;; *) R=bad ;; esac; check "flag, u=96 ahead-of-pace prints the ordinary row" "$R" "ok"
+snap 96 $((NOW + 3600)); gov --improvement
+check "flag, u=96 one hour to reset, on pace -> normal like ordinary work (exit 0)" "$RC" "0"
+snap 96 $((NOW + 3600)); gov
+check "no flag, u=96 one hour to reset -> normal (exit 0)" "$RC" "0"
+snap 10 $((NOW + WEEK / 2)); gov --improvement
+check "flag, u=10 on pace -> normal (exit 0), reserve not needed" "$RC" "0"
+
+"$REPO_ROOT/scripts/halt" "testing halt with flag" >/dev/null
+snap 10 $((NOW + WEEK / 2)); gov --improvement
+check "flag with HALT -> exit 1" "$RC" "1"
+snap 75 $((NOW + 4 * 86400)); gov --improvement
+check "flag with HALT on a simmer day -> exit 1" "$RC" "1"
+gov --bogus
+check "a mistyped flag with HALT still reports HALT (exit 1), not 64" "$RC" "1"
+"$REPO_ROOT/scripts/halt" --off >/dev/null
+
+STALE7=$(date -u -d "@$((NOW - 7 * 3600))" +%Y-%m-%dT%H:%M:%SZ)
+snap 75 $((NOW + 4 * 86400)) "$STALE7"; gov --improvement
+check "flag, stale snapshot showing simmer -> reserve (exit 3)" "$RC" "3"
+echo "$OUT" | grep -q "stale"; check "stale reserve row is marked stale" "$?" "0"
+snap 96 $((NOW + 4 * 86400)) "$STALE7"; gov --improvement
+check "flag, stale snapshot at u=96 -> simmer (exit 2)" "$RC" "2"
+snap 10 $((NOW + WEEK / 2)) "$STALE7"; gov --improvement
+check "flag, stale snapshot showing no throttle -> unknown (exit 5)" "$RC" "5"
+rm -f "$USAGE_FILE"; gov --improvement
+check "flag, no snapshot -> unknown (exit 5)" "$RC" "5"
+"$GOV" --bogus >/dev/null 2>&1
+check "unknown flag is refused (exit 64)" "$?" "64"
 echo
 echo "== scripts/usage-snapshot =="
 

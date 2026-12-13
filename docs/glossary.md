@@ -13,9 +13,9 @@ To add a term, write a one-line plain definition in the right section, and add w
 | Project agent | A separate agent with its own repo and its own rules, managed by one partner. It is not the agent itself. |
 | Board | `board.md` in the knowledge repo: the shared list of open cross-session items, each with an owner and what it waits on. |
 | Claim | A line in `claims.md` (local, never committed) saying which session holds shared ground (a machine, the network, backups) until when. |
-| Heartbeat | A partner's background wait (`scripts/partner-wait`) that wakes the session on new work or after about 110 minutes of quiet. |
+| Heartbeat | A partner's background wait (`scripts/partner-wait`) that wakes the session on new work or after about 50 minutes of quiet (inside the one-hour prompt cache). |
 | Halt file | `~/.local/state/trellis/HALT`, created by `scripts/halt`. While it exists, self-started work stops at its next tool call. |
-| Governor | `scripts/usage-governor`. It throttles self-started work by weekly usage, read from a snapshot that `scripts/statusline.sh` or `scripts/usage-snapshot` writes. |
+| Governor | `scripts/usage-governor`. It throttles self-started work by weekly usage, read from a snapshot that `scripts/statusline.sh` or `scripts/usage-snapshot` writes. With `--improvement`, improvement work gets a reserve row (one bite-sized item per wake, exit 3) on days ordinary work would simmer or be ahead of pace, until usage reaches 95%. |
 
 ## Decisions and gates
 

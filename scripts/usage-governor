@@ -19,13 +19,31 @@
 #   1  HALT                        — row 1: ~/.local/state/trellis/HALT exists; no self-initiated work
 #   2  simmer (u>=70, >2d to reset) — row 2: only blocked-on-the-user / critical items
 #   3  ahead-of-pace (u > e)        — row 3: bite-sized only, one item per wake
+#   3  reserve (--improvement)      — improvement work on a row 2 or row 3 day, u < 95: one bite-sized
+#                                      item per wake (printed "reserve: ...")
 #   4  active-hours                 — row 4: defer unless urgent (STUB: always false for now)
 #   5  unknown                      — no usable usage.json snapshot (none yet, no seven_day window,
 #                                      or stale with no throttle to show); caller should treat this
 #                                      like row 5 (normal) but knows it's unverified
 #
-# Usage: scripts/usage-governor        (prints one line, sets exit code)
+# Improvement reserve (--improvement): a fixed share of about 20% of the weekly budget is held
+# back for improvement work, so a heavy week slows improvement but never zeroes it. Callers pass
+# --improvement when the self-initiated work is the agent's own improvement work (a /self-improve
+# run, an improvement item). With it, a day that would get row 2 (simmer) or row 3 (ahead-of-pace)
+# gets the reserve row instead: exit 3, one bite-sized improvement item per wake. Exit 3 means
+# bite-sized to every existing caller, so none of them has to change. Without the flag nothing
+# differs. HALT still wins over the flag, a stale snapshot is a floor for it exactly as for
+# ordinary work, and unknown stays unknown. Ceiling: at u >= IMPROVEMENT_CEILING_U (95) the reserve
+# ends and improvement follows the ordinary rows exactly: no reserve exception, so improvement
+# never gets more than ordinary work would. This is a cutoff for the exception, not a hard stop:
+# near the reset, when ordinary work is back on pace, improvement may run like ordinary work does.
+#
+# Usage: scripts/usage-governor [--improvement]   (prints one line, sets exit code)
 set -uo pipefail
+
+# With --improvement, the used-percentage at which the reserve stops and improvement work is
+# throttled exactly like ordinary work (the reserve exception ends; ordinary rows still apply).
+IMPROVEMENT_CEILING_U=95
 
 STATE_DIR="$HOME/.local/state/trellis"
 HALT_FILE="$STATE_DIR/HALT"
@@ -36,6 +54,15 @@ if [ -f "$HALT_FILE" ]; then
   echo "HALT: ~/.local/state/trellis/HALT exists — no self-initiated work"
   exit 1
 fi
+
+# Arguments are parsed after HALT, so a mistyped flag can never hide a HALT.
+IMPROVEMENT=""
+for arg in "$@"; do
+  case "$arg" in
+    --improvement) IMPROVEMENT=1 ;;
+    *) echo "usage: scripts/usage-governor [--improvement]" >&2; exit 64 ;;
+  esac
+done
 
 # Row 4: active hours. STUB — always false until an active-hours histogram ("learned
 # from the timestamps of the user's messages") lands. Noted here so the formula's row order is right
@@ -99,7 +126,12 @@ DAYS_TO_RESET=$(awk -v s="$SECONDS_TO_RESET" 'BEGIN { printf "%.2f", s / 86400 }
 # Row 2: simmer. u >= 70 and more than 2 days to reset.
 U_GE_70=$(awk -v u="$U" 'BEGIN { print (u >= 70) ? 1 : 0 }')
 MORE_THAN_2D=$(awk -v d="$DAYS_TO_RESET" 'BEGIN { print (d > 2) ? 1 : 0 }')
+U_OVER_CEILING=$(awk -v u="$U" -v c="$IMPROVEMENT_CEILING_U" 'BEGIN { print (u >= c) ? 1 : 0 }')
 if [ "$U_GE_70" = "1" ] && [ "$MORE_THAN_2D" = "1" ]; then
+  if [ -n "$IMPROVEMENT" ] && [ "$U_OVER_CEILING" = "0" ]; then
+    echo "reserve: u=${U}% — improvement may proceed, one bite-sized item per wake (~20% weekly reserve; ordinary work is in simmer)${STALE_MARK}"
+    exit 3
+  fi
   echo "simmer: u=${U}% >= 70 and ${DAYS_TO_RESET}d to reset (> 2d) — only blocked-on-the-user and critical items${STALE_MARK}"
   exit 2
 fi
@@ -107,6 +139,10 @@ fi
 # Row 3: ahead of pace. u > e.
 AHEAD=$(awk -v u="$U" -v e="$E" 'BEGIN { print (u > e) ? 1 : 0 }')
 if [ "$AHEAD" = "1" ]; then
+  if [ -n "$IMPROVEMENT" ] && [ "$U_OVER_CEILING" = "0" ]; then
+    echo "reserve: u=${U}% — improvement may proceed, one bite-sized item per wake (~20% weekly reserve; ordinary work is ahead-of-pace)${STALE_MARK}"
+    exit 3
+  fi
   echo "ahead-of-pace: u=${U}% > e=${E}% of the week elapsed — bite-sized only, one item per wake${STALE_MARK}"
   exit 3
 fi
