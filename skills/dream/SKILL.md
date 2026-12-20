@@ -176,7 +176,9 @@ date: {UTC date}
 
 Omit any empty section. If nothing is waiting on the user, write one line instead of empty headers: "Nothing waiting on you." Overwrite the file with this draft (`Write`, not append).
 
-Compare tonight's draft against the `HEAD` version captured above, and queue a line for step 6's single ping only if a **Blocking** item wasn't in last night's version, or the **Critical** section is non-empty ("morning list has a new Blocking item" or "morning list has an open critical item", plus the file path). A changed Slowing or Whenever line alone is no reason. Dream writes the file and never writes a ping file here.
+Queue a line for step 6's single ping only if tonight's draft has a new **Blocking** item or a new **Critical** item (below; "morning list has a new Blocking item" or "morning list has a new critical item", plus the file path). Critical items that are not new get one reminder a week: on a Monday (`date -u +%A`), if any remain, queue "morning list has <n> open critical items, unchanged" with the same path, counting only those. A changed Slowing or Whenever line alone is no reason. Dream writes the file and never writes a ping file here.
+
+**What counts as new.** Compare each item with the same section of the `HEAD` version captured above, never the whole file. An item is new unless last night's section held a line about the same thing (the same account, service or job, and the same event or date), however it was worded. An item that sat in another section last night and moved into this one is new. A first ping that fails is not retried as new: the run ends non-zero for the job-health check to flag, and the item stays on the list.
 
 ## 5. Message running sessions
 
@@ -184,7 +186,7 @@ Compare tonight's draft against the `HEAD` version captured above, and queue a l
 
 ## 6. Ping, rarely
 
-This runs unattended overnight with nobody watching. Fix and record what's within its own latitude; a normal night produces no ping. Ping only for a decision that is genuinely the user's, or when step 4b queued a line: a contradiction from step 3 that changes something material and that consolidation can't safely resolve on its own, or the gather step in section 2 turning up something urgent that a scheduled job already should have surfaced but didn't. A stale or contradicted `feedback_*` or `user_*` file is one of those decisions, since only the user resolves them. So when step 3b added a line for a file that had no `## Memory` line before tonight, send one ping that lists just those files. Lines carried over from earlier nights don't re-ping. That ping is recorded by its `## Memory` lines, not by a separate `## Dream` line.
+This runs unattended overnight with nobody watching. Fix and record what's within its own latitude; a normal night produces no ping. Ping only for a decision that is genuinely the user's, or when step 4b queued a line: a contradiction from step 3 that changes something material and that consolidation can't safely resolve on its own, or the gather step in section 2 turning up something urgent that a scheduled job already should have surfaced but didn't. A stale or contradicted `feedback_*` or `user_*` file is one of those decisions, since only the user resolves them. So when step 3b added a line for a file that had no `## Memory` line before tonight, send one ping that lists just those files. `## Memory` lines carried over from earlier nights don't re-ping. That ping is recorded by its `## Memory` lines, not by a separate `## Dream` line.
 
 Also ping, in the same one call and the same file as an added line (not a second ping), when step 4b queued one.
 
@@ -198,7 +200,7 @@ Never put the message on the ping command line — it can carry attacker-influen
 ~/projects/trellis-cron/bin/ping --file ~/.cache/trellis-cron/ping-dream-<run>.txt
 ```
 
-Every ping except the step 3b memory-files ping also gets a line under `## Dream` in `~/projects/trellis-knowledge/alerts.md` (create the file with that section header if it doesn't exist yet); remove a `## Dream` entry once it's resolved rather than leaving it to accumulate — `alerts.md` holds only what's still open, git history is the log.
+Every ping except the step 3b memory-files ping also gets a line under `## Dream` in `~/projects/trellis-knowledge/alerts.md` (create the file with that section header if it doesn't exist yet); update an entry in place when a weekly reminder repeats it, and remove a `## Dream` entry once it's resolved rather than leaving it to accumulate — `alerts.md` holds only what's still open, git history is the log.
 
 If the Write or its read-back failed, or `~/projects/trellis-cron/bin/ping` is missing or exits non-zero: still add the `alerts.md` line (marked "ping failed" instead of the normal message), let step 7 commit it as usual, and end the run non-zero — a deterministic job-health check should flag a run that couldn't ping.
 
