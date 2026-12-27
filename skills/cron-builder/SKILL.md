@@ -1,6 +1,6 @@
 ---
 name: cron-builder
-description: "Schedule an existing skill or script as a trellis-cron job: align on cadence and latitude, write the .job file and README row, review it, then install the timer and prove it with a real systemd run. Use when the user says 'run X every day/week', 'schedule X', 'make a cron for X', or /cron-builder."
+description: "Schedule an existing skill or script as a trellis-cron job: settle cadence and latitude, write the .job file and README row, review it, then install the timer and prove it with a real systemd run. Use when the user says 'run X every day/week', 'schedule X', 'make a cron for X', or /cron-builder."
 argument-hint: "<skill or script> [schedule]"
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Skill(code-review *), Skill(skill-builder *)
 ---
@@ -15,9 +15,9 @@ Wires work that already exists into `~/projects/trellis-cron`. Read that repo's 
 - **A `script` job needs a script in `trellis-cron/scripts/`.** A deterministic check doesn't need Claude, and script jobs are cheaper and can't be steered.
 - **Check `jobs/*.job` for an existing job** that already covers it, or that runs at the same slot and writes the same files.
 
-## 1. Align (questions)
+## 1. Set cadence and latitude
 
-Ask 2–3 questions with `AskUserQuestion`, each with a recommended default. If the request already states a value (e.g. a schedule), confirm it in one line instead of asking:
+Use the request, existing job and roster to settle the following. The executor chooses routine details. Consult the domain manager for an unresolved trade-off against its other commitments, and ask the user only for a choice reserved to them. Carry the result into the existing job record:
 - **Cadence:** when it should run, in local wall-clock time. Put it after the jobs it depends on, e.g. after an earlier run if it reads that run's output.
 - **Latitude:** what the job may fix on its own, and what it only records. Anything invariant 8 covers is never done unattended.
 - **Noise:** when it pings. The default is silence; ping only when something is blocked on the user or critical.
