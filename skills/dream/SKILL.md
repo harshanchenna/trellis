@@ -162,23 +162,28 @@ date: {UTC date}
 # Morning list — {UTC date}
 
 ## Blocking
+**{topic}**
 - {what} — {source}
 
 ## Slowing
+**{topic}**
 - {what} — defaulting to {default} unless you say otherwise — {source}
 
 ## Whenever
+**{topic}**
 - {what} — defaulting to {default} — {source}
 
 ## Critical
 - {only if something is still open; omit the section otherwise}
 ```
 
+**Grouped by topic**, so the user can take the list in on a phone. Inside Blocking, Slowing and Whenever, put the asks they would answer in one go under one short bold topic: the same subject, the "was this you" ones, the ones that need their hands at home. Aim for fifteen topics or fewer in all. A topic is a heading, never an ask: every ask keeps a line of its own under it, in its own words, with its own default and source. An ask that `AGENTS.md` reserves for the user shares a topic only with asks of the same reserved kind, and the topic's words name that kind, so nothing that is theirs alone sits under a harmless heading. Above a section's topics go the asks due within two days, then any ask that fits no topic, as plain lines. No numbers: the file is rewritten every night, so whoever sends the list numbers the asks in that message. Keep last night's topics while every ask under them still fits; a list that has none yet gets grouped tonight. An ask comes off when its source no longer has it open, never because of its age, and none is dropped or shortened to get to fifteen.
+
 Omit any empty section. If nothing is waiting on the user, write one line instead of empty headers: "Nothing waiting on you." Overwrite the file with this draft (`Write`, not append).
 
 Queue a line for step 6's single ping only if tonight's draft has a new **Blocking** item or a new **Critical** item (below; "morning list has a new Blocking item" or "morning list has a new critical item", plus the file path). Critical items that are not new get one reminder a week: on a Monday (`date -u +%A`), if any remain, queue "morning list has <n> open critical items, unchanged" with the same path, counting only those. A changed Slowing or Whenever line alone is no reason. Dream writes the file and never writes a ping file here.
 
-**What counts as new.** Compare each item with the same section of the `HEAD` version captured above, never the whole file. An item is new unless last night's section held a line about the same thing (the same account, service or job, and the same event or date), however it was worded. An item that sat in another section last night and moved into this one is new. A first ping that fails is not retried as new: the run ends non-zero for the job-health check to flag, and the item stays on the list.
+**What counts as new.** Compare each item with the same section of the `HEAD` version captured above, never the whole file. An item is an ask, not a topic: regrouping inside a section makes nothing new, and an ask that joins an old topic is new. An item is new unless last night's section held a line about the same thing (the same account, service or job, and the same event or date), however it was worded. An item that sat in another section last night and moved into this one is new. A first ping that fails is not retried as new: the run ends non-zero for the job-health check to flag, and the item stays on the list.
 
 ## 5. Message running sessions
 
