@@ -88,7 +88,7 @@ Fix what the tests find, then rerun the check that failed. Keep the acceptance c
 - A skill I proposed on my own initiative stays open for the user after review.
 
 After the merge:
-- Fast-forward the main clone and tell the running sessions to relaunch. Skills load at session start.
+- Fast-forward the main clone, tell the running sessions what to reload, and tell the session that manages instances which partner sessions need a relaunch. A project agent's manager restarts it. Skills load at session start.
 - If the skill should run on a schedule, continue with `/cron-builder`.
 - Run `/update-state`.
 
