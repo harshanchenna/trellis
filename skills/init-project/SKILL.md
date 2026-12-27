@@ -20,7 +20,7 @@ widen an existing one.
 
 ## 2. Align (questions)
 
-Ask 2–4 questions with `AskUserQuestion`, each with a recommended default:
+Ask 2–4 numbered questions in chat, each with a recommended default:
 - **Scope:** what's in, what's out, and where the line sits with each neighboring project.
 - **Behavior:** how the agent should act in this domain. What role it plays (coach, analyst, admin), what rigor it applies, what it must never do.
 - **Where the work happens:** here, another Claude surface, or both, and how decisions made elsewhere flow back in.
