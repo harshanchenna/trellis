@@ -59,3 +59,12 @@ The README is the human map of the repo: what it is, how it works, how it's orga
 31. **The rule of three.** A second copy of some logic is tolerated. The third is extracted. Before writing a helper, search for an existing one.
 32. **Refactor safely.** Pin the current behavior with characterization tests (the golden suite for a backtester) before changing structure. Keep refactor-only PRs separate from behavior changes. To replace a subsystem, run old and new side by side and compare their outputs, then retire the old one.
 33. **Hotspots first.** When choosing what to refactor, start with files that change often and are complex: rank them by their change count in `git log` over the last 90 days, times their size or cyclomatic complexity.
+
+## From an approved design to merged work
+
+These apply when an approved design or blueprint is too big for one PR. Work that fits in one PR skips them.
+
+34. **Break it into issues with their dependencies.** Each issue is one PR that can be reviewed and merged on its own and has its own check. Its "Depends on" line (the `/spec --impl` template has one) names every issue that must merge first, or says none. A cycle means two issues are really one.
+35. **Build in waves.** A wave is every open issue whose dependencies have all merged. Its issues run in parallel, each in its own worktree. Two that edit the same file go in different waves, or one agent does both in turn.
+36. **Close a wave before starting the next.** Every PR in the wave is reviewed, fixed and merged under the repo's merge rules, and the main branch's tests pass with the whole wave in. The next wave branches from that. An issue that is stuck holds back only the issues that depend on it: move it to a later wave and say so.
+37. **Keep going to the last wave.** Finishing a wave is not a reason to stop and ask. Redraw the dependencies if the wave changed them, then start the next one. Stop only for a decision that belongs to the repo's owner (the repo's `AGENTS.md` lists the ones it reserves) or a change beyond the approved design, and only on the issues it affects.

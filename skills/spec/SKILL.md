@@ -49,7 +49,7 @@ Produce a GitHub issue that's a self-contained implementation spec — anyone (o
 - [What this does NOT include]
 
 ## References
-- Depends on: #issue-number (if any)
+- Depends on: #N for each issue that must merge first, or none
 ```
 
 ### Requirement Tracing (multi-task specs)
@@ -79,7 +79,7 @@ The build blueprint an agent implements from. It usually follows an approved `/d
    - **Out of scope.**
    - **Key terms:** anything not in the glossary.
 3. **Polish** with `/polish <path> --profile blueprint`. A blueprint ships in the implementation PR, whose `/code-review` covers it. Written ahead of the build, it gets its own PR on a `spec/<topic>` branch, opened per the **Merging** section of AGENTS.md (branch in a worktree under `~/projects/.worktrees/`, PR body names its lane, then `/code-review`). Show it to the user first only when the design's decisions requested ask to review the build.
-4. Parse it into `--impl` issues when the work splits across PRs.
+4. Parse it into `--impl` issues when the work splits across PRs, each with its "Depends on" line, and build them in waves: rules 34 to 37 of [the engineering standards](../../docs/engineering-standards.md).
 
 ---
 
