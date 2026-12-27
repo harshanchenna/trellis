@@ -278,6 +278,101 @@ check "a higher number for the same week replaces" "$(jq -r '.rate_limits.seven_
 "$SNAP" 0.05 $((RESETS_AT + 86400)) >/dev/null 2>&1
 check "a later reset is a new week: its lower number replaces" "$(jq -r '.rate_limits.seven_day.used_percentage' "$USAGE_FILE")" "5"
 
+# Observation time: a genuinely newer, lower reading (an early weekly reset keeps resets_at) may
+# replace a higher one. Time is the event's own, never the script's clock.
+T0=$((NOW - 3600))
+snap_pct() { jq -r '.rate_limits.seven_day.used_percentage' "$USAGE_FILE"; }
+rm -f "$USAGE_FILE"
+"$SNAP" 0.78 "$RESETS_AT" "$T0" >/dev/null 2>&1
+check "an observed reading stores observed_at_epoch" "$(jq -r '.observed_at_epoch' "$USAGE_FILE")" "$T0"
+"$SNAP" 0.04 "$RESETS_AT" "$((T0 + 600))" >/dev/null 2>&1
+check "newer and lower, same resets_at -> replaces" "$(snap_pct)" "4"
+check "the replacement stores its own observation time" "$(jq -r '.observed_at_epoch' "$USAGE_FILE")" "$((T0 + 600))"
+"$REPO_ROOT/scripts/usage-governor" >/dev/null 2>&1
+check "governor no longer throttles after the early reset (u=4 -> exit 0)" "$?" "0"
+
+rm -f "$USAGE_FILE"
+"$SNAP" 0.78 "$RESETS_AT" "$T0" >/dev/null 2>&1
+"$SNAP" 0.04 "$RESETS_AT" "$((T0 - 600))" >/dev/null 2>&1
+check "older and lower -> kept out" "$(snap_pct)" "78"
+"$SNAP" 0.04 "$RESETS_AT" "$T0" >/dev/null 2>&1
+check "same time and lower -> kept out" "$(snap_pct)" "78"
+"$SNAP" 0.04 "$RESETS_AT" >/dev/null 2>&1
+check "missing time and lower -> kept out" "$(snap_pct)" "78"
+"$SNAP" 0.04 "$RESETS_AT" "not-a-time" >/dev/null 2>&1
+check "unparseable time and lower -> kept out" "$(snap_pct)" "78"
+"$SNAP" 0.04 "$RESETS_AT" "$((NOW + 86400))" >/dev/null 2>&1
+check "a future time and lower -> kept out" "$(snap_pct)" "78"
+check "kept readings leave the stored observation time" "$(jq -r '.observed_at_epoch' "$USAGE_FILE")" "$T0"
+"$SNAP" 0.04 "$RESETS_AT" "$(date -u -d "@$((T0 + 900))" +%Y-%m-%dT%H:%M:%S.123456Z)" >/dev/null 2>&1
+check "an ISO created_at that is newer and lower -> replaces" "$(snap_pct)" "4"
+
+# A snapshot with no stored observation time (statusline.sh, older callers) is never replaced by a lower one.
+write_snapshot_aged "$WRITTEN_NOW" 78 "$RESETS_AT"
+"$SNAP" 0.04 "$RESETS_AT" "$((NOW - 60))" >/dev/null 2>&1
+check "stored snapshot without a time keeps the higher one" "$(snap_pct)" "78"
+
+# A new resets_at behaves as before, with or without a time.
+rm -f "$USAGE_FILE"
+"$SNAP" 0.78 "$RESETS_AT" "$T0" >/dev/null 2>&1
+"$SNAP" 0.05 $((RESETS_AT + 86400)) "$((T0 - 600))" >/dev/null 2>&1
+check "a later reset is a new week even with an older time: replaces" "$(snap_pct)" "5"
+BEFORE=$(cat "$USAGE_FILE")
+"$SNAP" 0.99 "$RESETS_AT" "$((T0 + 600))" >/dev/null 2>&1
+check "an earlier reset with a time is still refused (exit 2)" "$?" "2"
+check "an earlier-week refusal with a time left the snapshot alone" "$(cat "$USAGE_FILE")" "$BEFORE"
+rm -f "$USAGE_FILE"
+"$SNAP" 0.78 "$RESETS_AT" "$T0" >/dev/null 2>&1
+"$SNAP" 0.90 "$RESETS_AT" "$((T0 - 600))" >/dev/null 2>&1
+check "a higher but strictly older reading is kept out" "$(snap_pct)" "78"
+check "the kept-out older reading leaves the stored time" "$(jq -r '.observed_at_epoch' "$USAGE_FILE")" "$T0"
+"$SNAP" 0.90 "$RESETS_AT" "$((T0 + 60))" >/dev/null 2>&1
+check "a higher and newer reading replaces" "$(snap_pct)" "90"
+
+# Review reproduction: a higher reading with no time stores no time, so a later lower one cannot replace it.
+rm -f "$USAGE_FILE"
+"$SNAP" 0.78 "$RESETS_AT" "$T0" >/dev/null 2>&1
+"$SNAP" 0.90 "$RESETS_AT" >/dev/null 2>&1
+check "a higher reading with no time replaces" "$(snap_pct)" "90"
+check "and stores no observed time (it does not inherit the old one)" "$(jq -r '.observed_at_epoch // "none"' "$USAGE_FILE")" "none"
+"$SNAP" 0.80 "$RESETS_AT" "$((T0 + 60))" >/dev/null 2>&1
+check "a later lower timed reading cannot replace an untimed higher one" "$(snap_pct)" "90"
+"$SNAP" 0.95 "$RESETS_AT" "not-a-time" >/dev/null 2>&1
+check "a higher reading with an unparseable time stores no time" "$(jq -r '.observed_at_epoch // "none"' "$USAGE_FILE")" "none"
+
+# An equal number never attaches or changes a time.
+rm -f "$USAGE_FILE"
+"$SNAP" 0.78 "$RESETS_AT" >/dev/null 2>&1
+"$SNAP" 0.78 "$RESETS_AT" "$T0" >/dev/null 2>&1
+check "an equal-number timed reading attaches no time" "$(jq -r '.observed_at_epoch // "none"' "$USAGE_FILE")" "none"
+rm -f "$USAGE_FILE"
+"$SNAP" 0.5 "$RESETS_AT" "$((NOW - 300))" >/dev/null 2>&1
+"$SNAP" 0.5 "$RESETS_AT" "$((NOW - 10))" >/dev/null 2>&1
+check "an equal-number newer reading advances the stored time" "$(jq -r '.observed_at_epoch' "$USAGE_FILE")" "$((NOW - 10))"
+"$SNAP" 0.1 "$RESETS_AT" "$((NOW - 100))" >/dev/null 2>&1
+check "a lower reading dated between the two stays out (review reproduction)" "$(snap_pct)" "50"
+
+# Malformed ISO offsets count as missing. Each time below is about 1 minute ago in UTC once its
+# offset is applied, so if the offset were accepted the lower reading would replace the stored one;
+# only the range check keeps it out.
+for BAD_OFFSET in "-05:99" "+05:61" "+24:00"; do
+  SIGN="${BAD_OFFSET:0:1}"; OH="${BAD_OFFSET:1:2}"; OM="${BAD_OFFSET:4:2}"
+  # local wall time = UTC now-60s shifted by the offset (minutes capped at 59 for the shift)
+  SHIFT=$(( (10#$OH * 60 + 10#$OM) * 60 ))
+  [ "$SIGN" = "-" ] && LOCAL=$((NOW - 60 - SHIFT)) || LOCAL=$((NOW - 60 + SHIFT))
+  BAD="$(date -u -d "@$LOCAL" +%Y-%m-%dT%H:%M:%S)$BAD_OFFSET"
+  rm -f "$USAGE_FILE"
+  "$SNAP" 0.78 "$RESETS_AT" "$((NOW - 7200))" >/dev/null 2>&1
+  "$SNAP" 0.04 "$RESETS_AT" "$BAD" >/dev/null 2>&1
+  check "offset in '$BAD' counts as missing: lower kept out" "$(snap_pct)" "78"
+done
+rm -f "$USAGE_FILE"
+"$SNAP" 0.78 "$RESETS_AT" "$((NOW - 7200))" >/dev/null 2>&1
+"$SNAP" 0.04 "$RESETS_AT" "$(date -u -d "@$((NOW - 60))" +%Y-%m-%dT%H:%M:%S+00:00)" >/dev/null 2>&1
+check "a valid +00:00 offset still parses: newer and lower replaces" "$(snap_pct)" "4"
+
+rm -f "$USAGE_FILE"
+"$SNAP" 0.05 $((RESETS_AT + 86400)) >/dev/null 2>&1
 BEFORE=$(cat "$USAGE_FILE")
 "$SNAP" 0.99 "$RESETS_AT" >/dev/null 2>&1
 check "a reset earlier than the snapshot's -> refused (exit 2)" "$?" "2"

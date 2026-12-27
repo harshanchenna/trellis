@@ -8,7 +8,7 @@
 # their own event stream, as `rate_limit_event` records, which a long-running session reads on
 # each wake and passes here.
 #
-# Usage: scripts/usage-snapshot <utilization> <resets_at>
+# Usage: scripts/usage-snapshot <utilization> <resets_at> [observed_at]
 #   utilization  the seven_day window's utilization as a fraction, as the event gives it
 #                (0.42 means 42% used). A value above 2 is refused: it is almost certainly a
 #                percentage passed by mistake. A mistaken 1 or 2 can't be told from the fractions
@@ -16,14 +16,26 @@
 #   resets_at    that window's reset time, unix epoch seconds. Refused when it is in the past or
 #                earlier than the snapshot's own (an event from an earlier week), or more than
 #                7 days ahead.
+#   observed_at  optional: when the event was observed, the rate_limit_event's own `created_at`
+#                (ISO 8601 as list_events gives it, or epoch seconds). Never the time this script
+#                runs. A missing, unparseable or future value counts as no time (see below).
 #
 # Writes ~/.local/state/trellis/usage.json in the shape statusline.sh writes, atomically (temp
 # file, then mv). The limit is account-wide, and each session only sees its own latest event,
-# which can be older than what another session already wrote. Within one week the number only
-# rises, so for the same resets_at the higher number is the newer one: when the snapshot already
-# holds a higher number for this week it is kept, with a fresh timestamp, and the lower one is
-# dropped. A wrong high number therefore stays until the week resets; remove usage.json to clear
-# it. Exit 0 written or kept, 2 refused (nothing written).
+# which can be older than what another session already wrote. Within one week the number normally
+# only rises, so for the same resets_at a lower number is taken to be the older one: when the
+# snapshot already holds a higher number for this week it is kept, with a fresh timestamp, and the
+# lower one is dropped. The exception is an early weekly reset, which keeps resets_at the same but
+# drops the number. So within one resets_at, when both the stored snapshot and this reading carry
+# an observation time (stored as observed_at_epoch), the strictly newer one wins in both
+# directions: a newer lower reading replaces, an older higher one is kept out. Equal times, or a
+# time missing on either side, fall back to the number: the higher one wins. A reading that
+# replaces the snapshot stores only its own time, so one with no usable time stores none and
+# never inherits the old one (a later lower reading then cannot replace it). An equal number
+# never attaches a time to a snapshot that has none; when the snapshot has one and this reading's
+# valid time is strictly newer, only the time advances (the number is the same), so a later
+# lower reading dated before it cannot replace the number. A wrong high number stays until the week resets, or remove
+# usage.json to clear it. Exit 0 written or kept, 2 refused (nothing written).
 set -uo pipefail
 
 STATE_DIR="$HOME/.local/state/trellis"
@@ -35,9 +47,10 @@ refuse() {
   exit 2
 }
 
-[ "$#" -eq 2 ] || refuse "usage: usage-snapshot <utilization 0-2> <resets_at epoch seconds>"
+[ "$#" -eq 2 ] || [ "$#" -eq 3 ] || refuse "usage: usage-snapshot <utilization 0-2> <resets_at epoch seconds> [observed_at]"
 UTILIZATION="$1"
 RESETS_AT="$2"
+OBSERVED_RAW="${3:-}"
 
 [[ "$UTILIZATION" =~ ^(0|[1-9][0-9]*)(\.[0-9]+)?$ ]] || refuse "utilization '$UTILIZATION' is not a number"
 [[ "$RESETS_AT" =~ ^[1-9][0-9]{0,11}$ ]] || refuse "resets_at '$RESETS_AT' is not epoch seconds"
@@ -46,20 +59,39 @@ IN_RANGE=$(awk -v u="$UTILIZATION" 'BEGIN { print (u <= 2) ? 1 : 0 }')
 [ "$IN_RANGE" = "1" ] || refuse "utilization '$UTILIZATION' is above 2; pass the fraction (0.42), not the percentage"
 
 NOW=$(date -u +%s)
+
+# The reading's own observation time, as epoch seconds, or "null" when absent, unparseable or in
+# the future (more than 5 minutes ahead of this clock).
+OBSERVED=null
+if [[ "$OBSERVED_RAW" =~ ^[1-9][0-9]{8,11}$ ]]; then
+  OBSERVED="$OBSERVED_RAW"
+elif [[ "$OBSERVED_RAW" =~ ^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):?[0-5][0-9])$ ]]; then
+  OBSERVED=$(date -u -d "$OBSERVED_RAW" +%s 2>/dev/null) || OBSERVED=null
+fi
+[[ "$OBSERVED" == null || "$OBSERVED" -le $((NOW + 300)) ]] || OBSERVED=null
 [ "$RESETS_AT" -gt "$NOW" ] || refuse "resets_at '$RESETS_AT' is in the past; that event is from an earlier week"
 [ "$RESETS_AT" -le $((NOW + WEEK_SECONDS)) ] || refuse "resets_at '$RESETS_AT' is more than 7 days ahead"
 
 # What the snapshot already holds, when it is believable (numbers, and a reset inside the coming
 # week): "earlier" = this event is from a week before the snapshot's, "keep" = same week and the
-# snapshot's number is higher, anything else = replace.
+# snapshot wins (both carry an observation time and it is strictly newer, or the times are equal
+# or missing and its number is the same or higher), anything else = replace.
 VERDICT=$(jq -r --argjson utilization "$UTILIZATION" --argjson resets_at "$RESETS_AT" \
-    --argjson latest_reset "$((NOW + WEEK_SECONDS))" '
+    --argjson latest_reset "$((NOW + WEEK_SECONDS))" --argjson observed "$OBSERVED" '
   .rate_limits.seven_day as $have
+  | .observed_at_epoch as $have_obs
   | (($utilization * 10000 | round) / 100) as $incoming
   | if ($have.used_percentage | type) != "number" or ($have.resets_at | type) != "number" then "replace"
     elif $have.resets_at > $latest_reset then "replace"
     elif $have.resets_at > $resets_at then "earlier"
-    elif $have.resets_at == $resets_at and $have.used_percentage > $incoming then "keep"
+    elif $have.resets_at == $resets_at then
+      if $have.used_percentage == $incoming then
+        (if ($observed | type) == "number" and ($have_obs | type) == "number" and $observed > $have_obs
+         then "advance" else "keep" end)
+      elif ($observed | type) == "number" and ($have_obs | type) == "number" and $observed != $have_obs
+        then (if $observed > $have_obs then "replace" else "keep" end)
+      elif $have.used_percentage > $incoming then "keep"
+      else "replace" end
     else "replace" end' "$USAGE_FILE" 2>/dev/null)
 [ "$VERDICT" != "earlier" ] || refuse "resets_at '$RESETS_AT' is earlier than the snapshot's; that event is from an earlier week"
 
@@ -67,19 +99,25 @@ mkdir -p "$STATE_DIR"
 TMP="$(mktemp "$STATE_DIR/.usage.json.XXXXXX")"
 WRITTEN_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 NOTE=""
-if [ "$VERDICT" = "keep" ]; then
-  if jq --arg written_at "$WRITTEN_AT" '.written_at_utc = $written_at' "$USAGE_FILE" >"$TMP" 2>/dev/null; then
+if [ "$VERDICT" = "keep" ] || [ "$VERDICT" = "advance" ]; then
+  # "advance": same number, newer time, and the snapshot already has a time: only the time moves.
+  ADVANCE_TO=null
+  [ "$VERDICT" != "advance" ] || ADVANCE_TO="$OBSERVED"
+  if jq --arg written_at "$WRITTEN_AT" --argjson adv "$ADVANCE_TO" \
+      '.written_at_utc = $written_at | if $adv != null then .observed_at_epoch = $adv else . end' \
+      "$USAGE_FILE" >"$TMP" 2>/dev/null; then
     mv "$TMP" "$USAGE_FILE"
-    NOTE=" (kept: the snapshot's number is higher than this event's, so this event is older)"
+    NOTE=" (kept: the snapshot's reading is newer or higher than this event's, or the same)"
   else
     rm -f "$TMP"
     refuse "could not rewrite the snapshot"
   fi
 elif jq -n --argjson utilization "$UTILIZATION" --argjson resets_at "$RESETS_AT" \
-    --arg written_at "$WRITTEN_AT" \
+    --arg written_at "$WRITTEN_AT" --argjson observed "$OBSERVED" \
     '{rate_limits: {seven_day: {used_percentage: (($utilization * 10000 | round) / 100),
                                 resets_at: $resets_at}},
-      written_at_utc: $written_at, source: "rate_limit_event"}' >"$TMP" 2>/dev/null; then
+      written_at_utc: $written_at, source: "rate_limit_event"}
+     | if $observed != null then .observed_at_epoch = $observed else . end' >"$TMP" 2>/dev/null; then
   mv "$TMP" "$USAGE_FILE"
 else
   rm -f "$TMP"
