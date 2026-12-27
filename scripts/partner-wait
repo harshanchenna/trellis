@@ -5,7 +5,12 @@
 # loop step and starts a fresh waiter. No scheduled task, no cron: the loop lives in the session.
 #
 # Wakes on the first of:
-#   inbox   — ~/.local/state/trellis-cron/inbox/<project>.jsonl changed (a job reported)
+#   inbox   — ~/.local/state/trellis-cron/inbox/<project>.jsonl changed (a job reported), unless every
+#             row appended since the waiter started is an `info` row that says `"wake": false`
+#             (a report helper's no-wake flag): those stay in the file for the next wake and
+#             don't wake it. Any other severity wakes.
+#             Fails toward waking: a file that shrank (a daily prune), an unreadable or unparsable
+#             new row, or any error wakes as before.
 #   board   — a board.md line whose owner or waiting_on column is this partner appeared,
 #             changed or went away
 #   org     — ~/projects/trellis-knowledge/ORG.md (the roster file, if you keep one) changed
@@ -18,6 +23,18 @@
 #             (max 7200000 ms), and a kill is not a wake.
 # Peer messages and the user's own messages wake the session natively; they don't go through here.
 #
+# Clock wake (optional): ~/.local/state/trellis/wait/<project>.due holds one UTC epoch-seconds
+# integer or an ISO-8601 time with Z or an offset. The timer deadline becomes min(normal deadline,
+# due time), and when the due time is reached the wake line is the ordinary `timer` reason (no new
+# reason). The waiter then removes the file, but only if it still holds the contents it read: a
+# partner that wrote a newer due time meanwhile keeps it. A due time in the past wakes at the first
+# poll. A malformed or unreadable file wakes once and is logged to stderr, never crashing the loop.
+# A due time at or beyond the normal deadline is ignored: the normal timer fires first and the file
+# stays for the next waiter. Write it atomically with the helper:
+#   scripts/partner-wait --due <project> <epoch | ISO-8601 | HH:MM [tz]>
+# --due replaces a time that is set; --due-if-unset leaves it, in one step, so it can't undo one set a moment before.
+# `06:00 America/New_York` means the next occurrence of that clock time (tz defaults to UTC).
+#
 # Each time it starts waiting (after the HALT and lock checks pass) it touches
 # ~/.local/state/trellis/beat/<project>. That mtime is the partner's liveness beat: trellis-cron's
 # a watchdog job can ping the user when a beat goes stale (a failed turn never restarts the waiter).
@@ -26,7 +43,55 @@
 # another waiter for the same project is already running (one heartbeat per partner).
 #
 # Usage: scripts/partner-wait <project> [max-seconds]
+#        scripts/partner-wait --due <project> <time>     (sets the clock wake and exits; --due-if-unset keeps one that is set)
 set -uo pipefail
+
+if [ "${1:-}" = --due ] || [ "${1:-}" = --due-if-unset ]; then
+  [ $# -ge 3 ] && [ $# -le 4 ] || { echo "usage: partner-wait $1 <project> <epoch | ISO-8601 | HH:MM [tz]>" >&2; exit 2; }
+  exec python3 -c '
+import datetime as dt, os, re, sys, tempfile
+from zoneinfo import ZoneInfo
+keep, project, spec = sys.argv[1] == "--due-if-unset", sys.argv[2], " ".join(sys.argv[3:])
+if not re.fullmatch(r"[A-Za-z0-9._-]+", project) or project.startswith("."):
+    sys.exit("partner-wait --due: bad project name")
+now = int(os.environ.get("PARTNER_DUE_NOW") or dt.datetime.now(dt.timezone.utc).timestamp())
+m = re.fullmatch(r"(\d{1,2}):(\d{2})(?:\s+(\S+))?", spec)
+try:
+    if re.fullmatch(r"\d{9,11}", spec):
+        due = int(spec)
+    elif m:
+        tz = ZoneInfo(m.group(3) or "UTC")
+        local = dt.datetime.fromtimestamp(now, tz)
+        t = local.replace(hour=int(m.group(1)), minute=int(m.group(2)), second=0, microsecond=0)
+        if t.timestamp() <= now:   # next occurrence; re-resolve the wall time across a DST change
+            t = (t + dt.timedelta(days=1)).replace(hour=int(m.group(1)), minute=int(m.group(2)))
+        due = int(t.timestamp())
+    else:
+        d = dt.datetime.fromisoformat(spec.replace("Z", "+00:00"))
+        if d.tzinfo is None:
+            raise ValueError("ISO time needs Z or an offset")
+        due = int(d.timestamp())
+except Exception as e:
+    sys.exit("partner-wait --due: cannot read time %r: %s" % (spec, e))
+d = os.path.join(os.path.expanduser("~"), ".local/state/trellis/wait")
+os.makedirs(d, exist_ok=True)
+fd, tmp = tempfile.mkstemp(dir=d, prefix=".due-")
+with os.fdopen(fd, "w") as f:
+    f.write("%d\n" % due)
+target = os.path.join(d, project + ".due")
+if keep:
+    try:
+        os.link(tmp, target)   # fails when there is one, whatever it holds
+    except FileExistsError:
+        print("partner-wait: %s has a due time already; left as it is" % project)
+        sys.exit(0)
+    finally:
+        os.unlink(tmp)
+else:
+    os.replace(tmp, target)
+print("partner-wait: %s due at %s UTC (%d)" % (project, dt.datetime.fromtimestamp(due, dt.timezone.utc).strftime("%FT%TZ"), due))
+' "$1" "$2" "${@:3}"
+fi
 
 project="${1:?usage: partner-wait <project> [max-seconds]}"
 max="${2:-3000}"
@@ -62,11 +127,97 @@ mine() {
   awk -F'|' -v p="$project" '{ o=$2; w=$3; gsub(/^ +| +$/, "", o); gsub(/^ +| +$/, "", w); if (o == p || w == p) print }' \
     "$kb/board.md" 2>/dev/null | md5sum
 }
-inbox0=$(sig "$inbox"); board0=$(mine); org0=$(sig "$kb/ORG.md")
+# The inbox signature changed: should that wake the partner? $inbox_st is "<offset> <inode> <sha256>":
+# how far into the file we have already seen, which file that was, and a hash of those bytes. Only
+# the complete rows past the offset are judged. Exit 0 = wake; exit 1 = every new row is an info
+# row marked "wake": false, and the new state is printed. Anything unexpected wakes: a shrunk or
+# missing file, a different inode, a changed prefix (an in-place prune can leave the file the same
+# size or larger with other rows in front of the offset), an unparsable row, a python error. So a
+# pruned file or a bad row never hides a report.
+INBOX_PY='
+import hashlib, json, os, sys
+path, mode = sys.argv[1], sys.argv[2]
+def state(data, off, ino):
+    return "%d %d %s" % (off, ino, hashlib.sha256(data[:off]).hexdigest())
+try:
+    if not os.path.exists(path):
+        print("0 0 -"); sys.exit(0)
+    with open(path, "rb") as f:
+        ino = os.fstat(f.fileno()).st_ino
+        data = f.read()
+    if mode == "init":
+        print(state(data, len(data), ino)); sys.exit(0)
+    off, old_ino, sha = sys.argv[3].split()
+    off, old_ino = int(off), int(old_ino)
+    if old_ino == 0:
+        if off != 0: sys.exit(0)
+    elif old_ino != ino or len(data) < off or hashlib.sha256(data[:off]).hexdigest() != sha:
+        sys.exit(0)
+    end = data.rfind(b"\n") + 1          # complete lines only; a half-written row waits
+    if end <= off:
+        print(state(data, off, ino)); sys.exit(1)
+    for line in data[off:end].splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        if not isinstance(row, dict) or row.get("severity") != "info" or row.get("wake") is not False:
+            sys.exit(0)
+    print(state(data, end, ino)); sys.exit(1)
+except Exception:
+    sys.exit(0)
+'
+inbox_skip() {
+  local out
+  out=$(python3 -c "$INBOX_PY" "$inbox" check "$inbox_st" 2>/dev/null) || { [ "$?" = 1 ] && [ -n "$out" ] && inbox_st=$out && return 1; return 0; }
+  return 0
+}
+
+# Take the inbox signature and the seen-state around one stable read: a row landing between them
+# changes the signature, so retry until it holds still. If it never does, the baseline signature is
+# set to a value no file has, so the first poll runs the check against the state read just before.
+for _ in 1 2 3 4 5; do
+  inbox0=$(sig "$inbox")
+  inbox_st=$(python3 -c "$INBOX_PY" "$inbox" init 2>/dev/null || echo "0 0 -")
+  [ "$(sig "$inbox")" = "$inbox0" ] && break
+  inbox0=unstable
+done
+board0=$(mine); org0=$(sig "$kb/ORG.md")
 
 span=$(( max / 4 < 300 ? max / 4 : 300 ))
 jitter=$(( span > 0 ? (RANDOM % (2 * span + 1)) - span : 0 ))
 deadline=$(( $(date +%s) + max + jitter ))
+duef="$state/wait/$project.due"
+# Clock wake. Return 0 (wake) when the due file says its time has come, 1 otherwise. A due time at
+# or past the normal deadline is ignored. A bad file wakes once. The file is removed only if it
+# still holds what we read: it is moved aside, compared, and moved back (without clobbering a newer
+# file) when it differs.
+due_hit() {
+  [ -e "$duef" ] || [ -L "$duef" ] || return 1
+  local raw="" val=""
+  if ! raw=$(cat "$duef" 2>/dev/null); then
+    echo "$(date -u +%FT%TZ) partner-wait $project: unreadable $duef; waking once" >&2
+  else
+    val="${raw//[[:space:]]/}"
+    if [[ "$val" =~ ^[0-9]{9,11}$ ]]; then
+      (( 10#$val >= deadline )) && return 1
+      (( $(date +%s) >= 10#$val )) || return 1
+    elif [[ "$val" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(Z|[+-][0-9]{2}:?[0-9]{2})$ ]] \
+         && val=$(date -d "$val" +%s 2>/dev/null) && [[ "$val" =~ ^[0-9]+$ ]]; then
+      (( val >= deadline )) && return 1
+      (( $(date +%s) >= val )) || return 1
+    else
+      echo "$(date -u +%FT%TZ) partner-wait $project: malformed $duef; waking once" >&2
+    fi
+  fi
+  local claim="$duef.claim.$$"
+  if mv "$duef" "$claim" 2>/dev/null; then
+    if [ "$(cat "$claim" 2>/dev/null)" = "$raw" ]; then rm -f "$claim"
+    else mv -n "$claim" "$duef" 2>/dev/null; rm -f "$claim"; return 1; fi
+  else
+    echo "$(date -u +%FT%TZ) partner-wait $project: could not remove $duef" >&2
+  fi
+  return 0
+}
 
 while :; do
   sleep "$poll" 9>&-
@@ -74,8 +225,13 @@ while :; do
     echo "partner-wait $project: HALT was set; stopping. The loop stays stopped until the user clears it."
     exit 3
   fi
-  [ "$(sig "$inbox")" != "$inbox0" ] && { echo "wake $project: inbox (a job reported; read past the cursor)"; exit 0; }
+  cur=$(sig "$inbox")
+  if [ "$cur" != "$inbox0" ]; then
+    inbox0=$cur   # taken before the read, so a row landing mid-check changes the signature again
+    if inbox_skip; then echo "wake $project: inbox (a job reported; read past the cursor)"; exit 0; fi
+  fi
   [ "$(mine)" != "$board0" ] && { echo "wake $project: board (a line naming $project changed)"; exit 0; }
   [ "$(sig "$kb/ORG.md")" != "$org0" ] && { echo "wake $project: org (ORG.md changed)"; exit 0; }
+  due_hit && { echo "wake $project: timer (clock wake: due time reached; check due threads)"; exit 0; }
   [ "$(date +%s)" -ge "$deadline" ] && { echo "wake $project: timer (nothing pushed for ~$((max / 60))m; check due threads)"; exit 0; }
 done
