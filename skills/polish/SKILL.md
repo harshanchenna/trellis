@@ -33,7 +33,7 @@ For the `reader` profile, in this order:
 4. **Key terms.** A short table of the terms this doc relies on that a senior engineer new to the project wouldn't know. Size it to the doc, usually under eight rows: define what this doc needs and link the glossary, if there is one, for the rest. Cut rows that are common words, that the doc uses only once with an inline gloss, or that repeat a parent or sibling doc's table (link that instead).
 5. **The body:** the design, findings or report. Use one or two mermaid diagrams where a picture beats a paragraph, with fewer than ten nodes each. Use tables for comparisons.
 6. **Risks and what wasn't checked.** Written in the first person ("I didn't verify X"), since first-person hedges measurably reduce over-reliance.
-7. **Decisions requested.** Numbered, each with a recommendation and a default. Omit it when there are none.
+7. **Decisions requested.** Numbered, each with a recommendation and a default. In a design, at most 5, followed by the lettered list of the agents' choices that `/design` step 2, item 11 describes. Omit it when there are none.
 8. **Appendix.** Reference material, sources, raw numbers and the long tail.
 
 Keep a section the doc already has if it does the same job under another name. The one exception: a "Goals and non-goals" section becomes **Scope** (goals, non-goals, and out of scope: maybe later, not decided here). Don't add empty sections. A design written by `/design` keeps that skill's section order; this pass works on its lines.

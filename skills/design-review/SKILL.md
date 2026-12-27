@@ -66,6 +66,8 @@ Put the triage at the top of the output, so the user sees why the review went as
 
 ## 3. Reviewers (parallel, Sonnet)
 
+Reviewers A, B, C, E and F and the validators in step 4 only read the doc and grep the review worktree, so they run as `review-reader` (Read, Glob, Grep; a much smaller starting context than a general agent) with `model: "sonnet"` set per call (Haiku for the second-model validators: omit it), except a validator that has to re-open a web source (step 4). Reviewer D opens the sources the doc cites, which can be on the web, so it stays a general agent with `model: "sonnet"`. The cold reader keeps its doc-only brief, and anything that needs `git` or `gh` goes into the brief.
+
 Every reviewer follows the same rules:
 - Each finding quotes the doc (or names the section) and gives a concrete failure scenario: what goes wrong, for whom, and when.
 - Flag only what affects correctness, safety, or the doc's stated goals. "Consider monitoring closely" and other generic advice are not findings.
@@ -88,7 +90,7 @@ The orchestrator compares these with the doc's own statements. These count as fi
 - at least one invented option goes beyond the obvious ones;
 - the strongest case against is stated, with what would change the call.
 
-Also check that the doc isn't an implementation manual dressed as a design.
+Also check that the doc isn't an implementation manual dressed as a design, that **Decisions requested** holds at most 5 decisions for the user, and that the agents' veto list holds none that are the user's: money, a one-way door, intent and scope, their taste, or anything else `AGENTS.md` reserves for the user. More than 5, or such an item in the veto list, is Important.
 
 **C. Buildable and checkable.** An agent should be able to build phase 1 from the doc alone and know when it's done. Check that:
 - each phase has an exit gate, with acceptance criteria and a runnable end-to-end check;
