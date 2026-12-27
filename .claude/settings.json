@@ -1,6 +1,6 @@
 {
   "autoMemoryDirectory": "~/projects/trellis-knowledge/memory",
-  "autoCompactWindow": 200000,
+  "autoCompactWindow": 400000,
   "env": {
     "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"
   },
